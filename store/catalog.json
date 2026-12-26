@@ -353,6 +353,141 @@
    ],
    "launch": "moonlight",
    "icon": "moonlight"
+  },
+  {
+   "id": "tetris",
+   "name": "Tetris",
+   "cat": "Games",
+   "desc": "Falling blocks (Quadrapassel). Tap the arrows or use the D-pad.",
+   "size": "1.1 MB",
+   "pkgs": [
+    "quadrapassel"
+   ],
+   "launch": "GSK_RENDERER=cairo quadrapassel",
+   "icon": "org.gnome.Quadrapassel"
+  },
+  {
+   "id": "2048",
+   "name": "2048",
+   "cat": "Games",
+   "desc": "Slide and merge tiles to reach 2048.",
+   "size": "1.2 MB",
+   "pkgs": [
+    "gnome-2048"
+   ],
+   "launch": "GSK_RENDERER=cairo gnome-2048",
+   "icon": "org.gnome.TwentyFortyEight"
+  },
+  {
+   "id": "minesweeper",
+   "name": "Minesweeper",
+   "cat": "Games",
+   "desc": "Clear the board without hitting a mine. Great with the touchscreen.",
+   "size": "1.4 MB",
+   "pkgs": [
+    "gnome-mines"
+   ],
+   "launch": "GSK_RENDERER=cairo gnome-mines",
+   "icon": "org.gnome.Mines"
+  },
+  {
+   "id": "mahjongg",
+   "name": "Mahjongg",
+   "cat": "Games",
+   "desc": "Match tiles to clear the pyramid.",
+   "size": "3.2 MB",
+   "pkgs": [
+    "gnome-mahjongg"
+   ],
+   "launch": "GSK_RENDERER=cairo gnome-mahjongg",
+   "icon": "org.gnome.Mahjongg"
+  },
+  {
+   "id": "sudoku",
+   "name": "Sudoku",
+   "cat": "Games",
+   "desc": "Number puzzles from easy to very hard.",
+   "size": "1.7 MB",
+   "pkgs": [
+    "gnome-sudoku"
+   ],
+   "launch": "GSK_RENDERER=cairo gnome-sudoku",
+   "icon": "org.gnome.Sudoku"
+  },
+  {
+   "id": "solitaire",
+   "name": "Solitaire",
+   "cat": "Games",
+   "desc": "Klondike and about 80 other card games (AisleRiot).",
+   "size": "24 MB",
+   "pkgs": [
+    "aisleriot"
+   ],
+   "launch": "sol",
+   "icon": "gnome-aisleriot"
+  },
+  {
+   "id": "reversi",
+   "name": "Reversi",
+   "cat": "Games",
+   "desc": "Flip your opponent's discs against the computer (Iagno).",
+   "size": "2.5 MB",
+   "pkgs": [
+    "iagno"
+   ],
+   "launch": "GSK_RENDERER=cairo iagno",
+   "icon": "org.gnome.Reversi"
+  },
+  {
+   "id": "lightsoff",
+   "name": "Lights Off",
+   "cat": "Games",
+   "desc": "Turn every light off. A small puzzle game.",
+   "size": "1.1 MB",
+   "pkgs": [
+    "lightsoff"
+   ],
+   "launch": "GSK_RENDERER=cairo lightsoff",
+   "icon": "org.gnome.LightsOff"
+  },
+  {
+   "id": "nibbles",
+   "name": "Nibbles",
+   "cat": "Games",
+   "desc": "Snake for one or more worms.",
+   "size": "2.9 MB",
+   "pkgs": [
+    "gnome-nibbles"
+   ],
+   "launch": "GSK_RENDERER=cairo gnome-nibbles",
+   "icon": "org.gnome.Nibbles"
+  },
+  {
+   "id": "openttd",
+   "name": "OpenTTD",
+   "cat": "Games",
+   "desc": "Build a transport empire with trains, buses and planes.",
+   "note": "first start shows a graphics-card message: tap OK, it runs on the processor; big maps get slow",
+   "size": "37 MB",
+   "pkgs": [
+    "openttd",
+    "openttd-opengfx"
+   ],
+   "launch": "openttd",
+   "icon": "openttd"
+  },
+  {
+   "id": "supertux",
+   "name": "SuperTux",
+   "cat": "Games",
+   "desc": "Classic 2D platformer with Tux.",
+   "note": "runs on the processor; menus work, how fast levels run on the DS is not tested yet",
+   "size": "320 MB",
+   "pkgs": [
+    "supertux"
+   ],
+   "launch": "supertux2 --renderer sdl",
+   "icon": "supertux2"
   }
  ]
 }
