@@ -39,6 +39,16 @@ jobs:
           PY
           printf '\nobj-$(CONFIG_ANBERNIC_MISC)\t+= anbernic_misc.o\n' >> linux/drivers/misc/Makefile
           tail -n 12 linux/drivers/misc/Kconfig
+      - name: Fixes for this board
+        run: |
+          # The DS device tree describes vcc-sd0/vcc-sd1 as regulator-gpio with only an
+          # enable-gpio and no "gpios" list. gpiod_count() then returns -ENOENT, which the
+          # public driver stores in ngpios and hands to devm_kcalloc(): out of memory, probe
+          # fails, the SD slots never get power and the root filesystem is never found.
+          f=linux/drivers/regulator/gpio-regulator.c
+          grep -q 'config->ngpios = ngpios;' "$f"
+          sed -i 's/config->ngpios = ngpios;/config->ngpios = ngpios > 0 ? ngpios : 0;/' "$f"
+          grep -n 'config->ngpios = ' "$f"
       - name: Config
         working-directory: linux
         run: |
