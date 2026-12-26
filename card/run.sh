@@ -29,6 +29,6 @@ done
 wait $P; CODE=$?
 # Anything that ends within 20 seconds, or with an error, goes in logs/crash.log together with the end of its log
 if [ $CODE -ne 0 ] || [ $(( $(date +%s) - START )) -lt 20 ]; then
-  { echo "=== $(date '+%F %T') $app exited with $CODE after $(( $(date +%s) - START ))s"; tail -15 "$B/$app.log"; dmesg | tail -5; } >>"$B/logs/crash.log" 2>&1
+  { echo "=== $(date '+%F %T') $app exited with $CODE after $(( $(date +%s) - START ))s"; tail -15 "$B/$app.log"; dmesg | grep -i -E 'out of memory|oom|killed process|segfault|panic|call trace' | tail -5; } >>"$B/logs/crash.log" 2>&1
 fi
 exit 0

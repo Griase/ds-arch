@@ -70,3 +70,7 @@ The repo it uses is set at the top of `store/dsapps.py` (`REPO`) or in `/root/.c
   To change it, copy `pad.example.json` to `pad.json` on the card (next to `desk.py`) and edit the keys (xdotool key names, `mouse1/2/3`).
 - **Moonlight** (taskbar / Menu / App Store) streams games from Sunshine on a PC. The DS has no hardware video decoder; the CPU decodes
   1280x720 at 60 fps with room to spare. Pair once: open Moonlight, add the PC, type the PIN it shows into Sunshine's web page (https://PC:47990).
+
+## License
+
+MIT, see `LICENSE`. Not affiliated with Anbernic. Use at your own risk: this replaces what runs at boot on the DS (the original files are backed up first).

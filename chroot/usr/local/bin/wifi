@@ -4,7 +4,7 @@ H="chroot /proc/1/root"
 $H /usr/bin/nmcli dev wifi rescan >/dev/null 2>&1; sleep 2
 $H /usr/bin/nmcli -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list
 printf '\nName to connect to (empty = stay as is): '; read -r s; [ -z "$s" ] && exit 0
-printf 'Password (empty = saved or open network): '; read -r p
+printf 'Password (empty = saved or open network): '; stty -echo 2>/dev/null; read -r p; stty echo 2>/dev/null; echo
 if [ -z "$p" ]; then $H /usr/bin/nmcli con up id "$s" || $H /usr/bin/nmcli dev wifi connect "$s"
 else $H /usr/bin/nmcli dev wifi connect "$s" password "$p"; fi
 printf '\nPress Enter to close'; read -r _
