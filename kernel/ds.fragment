@@ -1,0 +1,11 @@
+# Changes on top of the DS's own saved kernel config (kernel/stock.config, from the 6.1.141 the DS ships with).
+CONFIG_LOCALVERSION="-ds1"
+# CONFIG_LOCALVERSION_AUTO is not set
+# Smaller and faster build, nothing needs the debug tables
+# CONFIG_DEBUG_INFO is not set
+# CONFIG_DEBUG_INFO_BTF is not set
+# CONFIG_DEBUG_INFO_REDUCED is not set
+# CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT is not set
+# What the stock kernel lacked and we want: test new kernels without flashing (kexec), layered file systems
+CONFIG_KEXEC=y
+CONFIG_OVERLAY_FS=y

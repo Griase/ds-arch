@@ -1,0 +1,46 @@
+name: DS kernel
+# Builds Rockchip's public 6.1 kernel with the DS's own saved config plus kernel/ds.fragment.
+# Run it by hand: Actions > DS kernel > Run workflow. The result is an artifact (Image, config, log). Nothing here touches the DS.
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-10 make bc flex bison libssl-dev libelf-dev cpio rsync xz-utils python3 device-tree-compiler u-boot-tools
+      - name: Rockchip kernel source
+        run: |
+          git clone --depth 1 --branch develop-6.1 https://github.com/rockchip-linux/kernel.git linux
+          git -C linux log -1 --format='%H %cd' | tee source-commit.txt
+          head -n 5 linux/Makefile | tr '\n' ' '
+      - name: Config
+        working-directory: linux
+        run: |
+          cp ../kernel/stock.config .config
+          ./scripts/kconfig/merge_config.sh -m .config ../kernel/ds.fragment
+          make ARCH=arm64 CC=gcc-10 olddefconfig 2>&1 | tee ../olddefconfig.log
+          grep -E '^CONFIG_(LOCALVERSION|KEXEC|OVERLAY_FS|DEBUG_INFO)=' .config || true
+      - name: Build
+        working-directory: linux
+        run: |
+          make ARCH=arm64 CC=gcc-10 -j"$(nproc)" Image modules 2>&1 | tee ../build.log | tail -n 40
+          ls -la arch/arm64/boot/Image
+          make ARCH=arm64 CC=gcc-10 -s kernelrelease | tee ../kernelrelease.txt
+          make ARCH=arm64 CC=gcc-10 INSTALL_MOD_PATH="$PWD/../modules-out" modules_install > /dev/null
+      - name: Collect
+        run: |
+          mkdir out
+          cp linux/arch/arm64/boot/Image linux/.config source-commit.txt kernelrelease.txt olddefconfig.log out/
+          tail -n 400 build.log > out/build-log-tail.txt
+          tar -C modules-out -czf out/modules.tar.gz lib
+          (cd out && sha256sum Image modules.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ds-kernel
+          path: out/
+          if-no-files-found: warn
