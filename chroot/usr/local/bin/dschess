@@ -1,0 +1,755 @@
+#!/usr/bin/env python3
+# DS Chess: play the computer (GNU Chess, 7 levels) or a friend over Wi-Fi.
+#   dschess                         window
+#   dschess --join HOST[:PORT] --pin 1234     join a game on another DS straight away
+#   dschess --serve [--level 1-7] [--play w|b|r] [--pin 1234]
+#                                   host a game against the bot without a window; friends open
+#                                   http://<this DS>:8090 in any browser (phone, PC, Chromebook)
+#   dschess --bench                 time the bot at every level
+# Friends on other devices use a web page this program serves itself, so nothing has to be installed on theirs.
+# Other DSes find a hosted game by themselves (a small broadcast on the Wi-Fi) and join with the 4-digit PIN.
+import hmac, json, os, random, secrets, shutil, socket, sys, threading, time
+import urllib.error, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, '/usr/local/lib/dschess-deps')      # the chess rules library (python-chess) is installed there
+
+
+def _missing():
+    import importlib.util
+    m = []
+    if importlib.util.find_spec('chess') is None: m.append('the chess rules library')
+    if not shutil.which('gnuchess'): m.append('GNU Chess (the bot)')
+    if importlib.util.find_spec('cairo') is None: m.append('the board drawing library')
+    return m
+
+
+_m = _missing()
+if _m:                                                  # an update copies this file but cannot install packages
+    _msg = 'DS Chess needs ' + ', '.join(_m) + '.\nOpen the App Store, tap Games, then DS Chess, and tap Install.'
+    print(_msg, file=sys.stderr)
+    if os.environ.get('DISPLAY') and '--serve' not in sys.argv:
+        try:
+            import gi
+            gi.require_version('Gtk', '3.0'); gi.require_version('Gdk', '3.0')
+            from gi.repository import Gtk
+            _d = Gtk.MessageDialog(text='DS Chess is not ready yet', secondary_text=_msg, message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK)
+            _d.run()
+        except Exception: pass
+    sys.exit(1)
+import chess, chess.engine
+
+PORT, DISC_PORT = 8090, 8091
+CFG = '/root/.config/dschess.json'
+# name, search depth, seconds per move, chance of a random move (so beginners can win)
+LEVELS = [('Beginner', 1, 0.2, 0.35), ('Easy', 2, 0.3, 0.12), ('Casual', 3, 0.5, 0), ('Club', 4, 0.8, 0),
+          ('Strong', 6, 1.5, 0), ('Expert', 9, 3.0, 0), ('Maximum', 14, 6.0, 0)]
+
+
+def load_cfg():
+    try: return json.load(open(CFG))
+    except (OSError, ValueError): return {}
+
+
+def save_cfg(**kw):
+    c = load_cfg(); c.update(kw)
+    try:
+        os.makedirs(os.path.dirname(CFG), exist_ok=True); json.dump(c, open(CFG, 'w'))
+    except OSError: pass
+
+
+def my_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: s.connect(('10.255.255.255', 1)); return s.getsockname()[0]
+    except OSError: return '127.0.0.1'
+    finally: s.close()
+
+
+# ---------------------------------------------------------------- the bot
+class Bot:
+    def __init__(self): self.eng, self.lock = None, threading.Lock()
+
+    def _start(self):
+        exe = shutil.which('gnuchess') or '/usr/bin/gnuchess'
+        try: self.eng = chess.engine.SimpleEngine.popen_uci([exe, '--uci'], timeout=20)
+        except Exception: self.eng = chess.engine.SimpleEngine.popen_xboard([exe, '--xboard'], timeout=20)
+
+    def move(self, board, level):
+        _, depth, secs, blunder = LEVELS[level]
+        legal = list(board.legal_moves)
+        if blunder and random.random() < blunder: return random.choice(legal)
+        with self.lock:
+            try:
+                if self.eng is None: self._start()
+                m = self.eng.play(board.copy(), chess.engine.Limit(depth=depth, time=secs)).move
+                if m in legal: return m
+            except Exception:
+                self.stop()
+        return random.choice(legal)            # never leave the player waiting on a broken engine
+
+    def stop(self):
+        e, self.eng = self.eng, None
+        if e:
+            try: e.quit()
+            except Exception: pass
+
+
+# ---------------------------------------------------------------- the game
+class Game:
+    def __init__(self): self.lock, self.ver = threading.RLock(), 0; self.reset()
+
+    def reset(self):
+        with self.lock:
+            self.board, self.moves, self.last, self.resigned, self.override = chess.Board(), [], None, None, None
+            self.ver += 1
+
+    def push(self, move):
+        with self.lock:
+            self.moves.append(self.board.san(move)); self.board.push(move); self.last = move; self.ver += 1
+
+    def pop(self):
+        with self.lock:
+            if self.board.move_stack:
+                self.board.pop(); self.moves.pop()
+                self.last = self.board.peek() if self.board.move_stack else None; self.ver += 1
+
+    def resign(self, color):
+        with self.lock: self.resigned = color; self.ver += 1
+
+    def result(self):
+        with self.lock:
+            if self.override: return self.override
+            if self.resigned is not None: return ('0-1' if self.resigned == chess.WHITE else '1-0'), 'resigned'
+            o = self.board.outcome(claim_draw=True)
+            if not o: return '*', ''
+            return o.result(), o.termination.name.lower().replace('_', ' ')
+
+    def state(self, you=None):
+        with self.lock:
+            res, why = self.result(); b = self.board
+            return dict(ver=self.ver, fen=b.fen(), turn='w' if b.turn else 'b', last=self.last.uci() if self.last else None,
+                        moves=list(self.moves), over=res != '*', result=res, reason=why, check=b.is_check(),
+                        legal=[] if res != '*' else [m.uci() for m in b.legal_moves], you=you)
+
+
+# ---------------------------------------------------------------- hosting a game for a friend
+PAGE = r'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DS Chess</title>
+<style>
+body{margin:0;background:#161821;color:#e6e8f0;font:17px system-ui,sans-serif;text-align:center}
+h1{font-size:20px;margin:10px}
+#b{display:grid;grid-template-columns:repeat(8,1fr);width:min(96vw,64vh);aspect-ratio:1;margin:6px auto;border:3px solid #2f3760;touch-action:manipulation}
+.q{display:flex;align-items:center;justify-content:center;font-size:min(9.5vw,7.4vh);line-height:1;position:relative;cursor:pointer;user-select:none}
+.l{background:#b7c0d8}.d{background:#6b7aa6}
+.w{color:#f6f6f6;-webkit-text-stroke:1px #111}.k{color:#14151a;-webkit-text-stroke:1px #ddd}
+.sel{box-shadow:inset 0 0 0 4px #ffc857}.m{box-shadow:inset 0 0 0 100px #ffc85766}
+.t:after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:#ffc857cc}
+.c{background:#d9534f!important}
+button,input{font:inherit;padding:10px 16px;margin:5px;border:0;border-radius:6px;background:#2f3760;color:#fff}
+input{background:#e6e8f0;color:#111;width:5em;text-align:center}
+#mv{max-width:96vw;margin:6px auto;color:#aab;font-size:15px}
+</style></head><body><h1>DS Chess</h1>
+<div id=j><p>Type the PIN shown on the DS:</p><input id=pin inputmode=numeric maxlength=4 autofocus> <button onclick=join()>Join</button><p id=err></p></div>
+<div id=g hidden><div id=st></div><div id=b></div><div id=mv></div><button onclick=resign()>Resign</button></div>
+<script>
+const GL={k:'\u265A',q:'\u265B',r:'\u265C',b:'\u265D',n:'\u265E',p:'\u265F\uFE0E'},$=i=>document.getElementById(i);
+let tok='',me='w',st=null,sel=null,busy=false,pc={};
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Token':tok,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});let d={};try{d=await r.json()}catch(e){}return[r.status,d]}
+async function join(){const[c,d]=await api('/api/join',{pin:$('pin').value.trim()});if(c!=200){$('err').textContent=d.error||'Cannot join';return}tok=d.token;me=d.color;$('j').hidden=true;$('g').hidden=false;poll()}
+async function poll(){try{const[c,d]=await api('/api/state');if(c==200){st=d;me=d.you||me;draw()}else if(c==401){location.reload();return}}catch(e){$('st').textContent='Connection lost, retrying...'}setTimeout(poll,700)}
+const mine=sq=>pc[sq]&&(pc[sq]==pc[sq].toUpperCase())==(me=='w');
+function draw(){
+ pc={};st.fen.split(' ')[0].split('/').forEach((r,ri)=>{let f=0;for(const ch of r){if(ch>='1'&&ch<='8')f+=+ch;else{pc['abcdefgh'[f]+(8-ri)]=ch;f++}}});
+ const my=me=='w',tg=sel?st.legal.filter(u=>u.startsWith(sel)).map(u=>u.slice(2,4)):[],last=st.last||'';let h='';
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){const f=my?c:7-c,k=my?7-r:r,sq='abcdefgh'[f]+(k+1),p=pc[sq];
+  let cl='q '+((f+k)%2?'l':'d');
+  if(sq==sel)cl+=' sel';if(sq==last.slice(0,2)||sq==last.slice(2,4))cl+=' m';if(tg.includes(sq))cl+=' t';
+  if(p&&p.toLowerCase()=='k'&&st.check&&((p=='K')==(st.turn=='w')))cl+=' c';
+  h+='<div class="'+cl+'" onclick="tap(\''+sq+'\')">'+(p?'<span class="'+(p==p.toUpperCase()?'w':'k')+'">'+GL[p.toLowerCase()]+'</span>':'')+'</div>'}
+ $('b').innerHTML=h;
+ let s;if(st.over)s=st.result=='1/2-1/2'?'Draw ('+st.reason+')':((st.result=='1-0')==(me=='w')?'You win':'You lose')+' ('+st.reason+')';
+ else s=(st.turn==me?'Your move':"Opponent's move")+(st.check?' - check!':'');
+ $('st').textContent=s;let t='';st.moves.forEach((m,i)=>{t+=(i%2?'':(i/2+1)+'. ')+m+' '});$('mv').textContent=t}
+function tap(sq){if(!st||st.over||st.turn!=me||busy)return;
+ if(sel){const m=st.legal.filter(u=>u.startsWith(sel+sq));
+  if(m.length){let u=m[0];if(m.length>1){const q=(prompt('Promote to q, r, b or n?','q')||'q').toLowerCase()[0];u=sel+sq+('qrbn'.includes(q)?q:'q')}send(u);return}}
+ sel=mine(sq)?sq:null;draw()}
+async function send(u){busy=true;sel=null;try{const[c,d]=await api('/api/move',{uci:u});if(c==200)st=d;else alert(d.error||'Not allowed')}catch(e){}busy=false;draw()}
+async function resign(){if(confirm('Resign this game?'))await api('/api/resign',{})}
+</script></body></html>'''
+
+
+class Host:
+    """Serves one game. The host side is a person at the window (bot_level None) or the bot (headless)."""
+
+    def __init__(self, game, host_color, pin=None, bot_level=None):
+        self.game, self.hc, self.level = game, host_color, bot_level
+        self.pin = pin or '%04d' % random.randrange(10000)
+        self.token, self.seen, self.fails, self.lock_until = None, 0, [], 0
+        self.bot = Bot() if bot_level is not None else None
+        self.httpd, self.port, self.ip = None, PORT, my_ip()
+
+    guest_color = property(lambda self: not self.hc)
+    connected = property(lambda self: bool(self.token) and time.time() - self.seen < 6)
+
+    def start(self):
+        for port in range(PORT, PORT + 4):
+            try: self.httpd = ThreadingHTTPServer(('', port), make_handler(self)); self.port = port; break
+            except OSError: continue
+        if not self.httpd: raise OSError('no free port')
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self._announce, daemon=True).start()
+        self.after_move()
+
+    def _announce(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        msg = json.dumps({'app': 'dschess', 'name': socket.gethostname(), 'port': self.port}).encode()
+        while self.httpd:
+            try: s.sendto(msg, ('255.255.255.255', DISC_PORT))
+            except OSError: pass
+            time.sleep(2)
+
+    def stop(self):
+        h, self.httpd = self.httpd, None
+        if h:
+            threading.Thread(target=lambda: (h.shutdown(), h.server_close()), daemon=True).start()
+        if self.bot: self.bot.stop()
+
+    def after_move(self):                      # headless host: the bot answers
+        g = self.game
+        if not self.bot or not self.httpd: return
+        with g.lock:
+            if g.result()[0] != '*' or g.board.turn != self.hc: return
+            board, ver = g.board.copy(), g.ver
+
+        def think():
+            m = self.bot.move(board, self.level)
+            with g.lock:
+                if g.ver == ver and m in g.board.legal_moves: g.push(m)
+        threading.Thread(target=think, daemon=True).start()
+
+
+def make_handler(host):
+    game = host.game
+
+    class H(BaseHTTPRequestHandler):
+        server_version = 'dschess'
+        def log_message(self, *a): pass
+
+        def reply(self, code, obj, ctype='application/json'):
+            body = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
+            self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store'); self.end_headers(); self.wfile.write(body)
+
+        def read(self):
+            n = int(self.headers.get('Content-Length') or 0)
+            if n > 4096: raise ValueError('too big')
+            return json.loads(self.rfile.read(n) or b'{}')
+
+        def authed(self):
+            t = self.headers.get('X-Token') or ''
+            ok = bool(host.token) and hmac.compare_digest(t, host.token)
+            if ok: host.seen = time.time()
+            return ok
+
+        def do_GET(self):
+            if self.path in ('/', '/index.html'): return self.reply(200, PAGE.encode(), 'text/html; charset=utf-8')
+            if self.path.startswith('/api/state'):
+                if not self.authed(): return self.reply(401, {'error': 'join first'})
+                return self.reply(200, game.state('w' if host.guest_color == chess.WHITE else 'b'))
+            self.reply(404, {'error': 'not found'})
+
+        def do_POST(self):
+            try: body = self.read()
+            except (ValueError, OSError): return self.reply(400, {'error': 'bad request'})
+            you = 'w' if host.guest_color == chess.WHITE else 'b'
+            if self.path == '/api/join':
+                now = time.time()
+                if now < host.lock_until: return self.reply(429, {'error': 'too many wrong PINs, wait a minute'})
+                if not hmac.compare_digest(str(body.get('pin', '')), host.pin):
+                    host.fails = [t for t in host.fails if now - t < 60] + [now]
+                    if len(host.fails) >= 5: host.lock_until = now + 60
+                    return self.reply(403, {'error': 'wrong PIN'})
+                if host.token and now - host.seen < 15: return self.reply(409, {'error': 'game is full'})
+                host.token, host.seen, host.fails = secrets.token_hex(8), now, []
+                return self.reply(200, {'token': host.token, 'color': you})
+            if not self.authed(): return self.reply(401, {'error': 'join first'})
+            if self.path == '/api/move':
+                with game.lock:
+                    if game.result()[0] != '*': return self.reply(409, {'error': 'the game is over'})
+                    if game.board.turn != host.guest_color: return self.reply(409, {'error': "it is not your turn"})
+                    try: mv = chess.Move.from_uci(str(body.get('uci', '')))
+                    except ValueError: return self.reply(400, {'error': 'bad move'})
+                    if mv not in game.board.legal_moves: return self.reply(400, {'error': 'illegal move'})
+                    game.push(mv); st = game.state(you)
+                host.after_move()
+                return self.reply(200, st)
+            if self.path == '/api/resign':
+                game.resign(host.guest_color); return self.reply(200, game.state(you))
+            self.reply(404, {'error': 'not found'})
+    return H
+
+
+# ---------------------------------------------------------------- joining a game hosted elsewhere
+class Remote:
+    def __init__(self, addr, pin):
+        self.addr = addr if ':' in addr else f'{addr}:{PORT}'
+        self.base, self.pin, self.token = 'http://' + self.addr, pin, ''
+
+    def call(self, path, body=None, timeout=6):
+        req = urllib.request.Request(self.base + path, data=None if body is None else json.dumps(body).encode(),
+                                     headers={'X-Token': self.token, 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            try: return e.code, json.loads(e.read() or b'{}')
+            except ValueError: return e.code, {}
+
+    def join(self):
+        code, d = self.call('/api/join', {'pin': self.pin})
+        if code == 200: self.token = d['token']
+        return code, d
+
+
+def discover(seconds=2.5):
+    found, s = {}, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try: s.bind(('', DISC_PORT))
+    except OSError: return found
+    s.settimeout(0.5); end = time.time() + seconds
+    while time.time() < end:
+        try: data, (ip, _) = s.recvfrom(512)
+        except socket.timeout: continue
+        try:
+            d = json.loads(data)
+            if d.get('app') == 'dschess': found[f"{ip}:{d['port']}"] = d.get('name', '')
+        except (ValueError, AttributeError, KeyError): pass
+    s.close(); return found
+
+
+# ---------------------------------------------------------------- the window
+GLYPH = {chess.KING: '\u265A', chess.QUEEN: '\u265B', chess.ROOK: '\u265C', chess.BISHOP: '\u265D', chess.KNIGHT: '\u265E', chess.PAWN: '\u265F'}
+LIGHT, DARK = (0.718, 0.753, 0.847), (0.420, 0.478, 0.651)
+CSS = b'''
+window, dialog { background: #161821; color: #e6e8f0; }
+button { background: #2f3760; background-image: none; color: #e6e8f0; border: none; border-radius: 6px; box-shadow: none;
+         padding: 6px 8px; font-size: 16px; min-height: 40px; text-shadow: none; }
+button:hover { background: #3b4676; } button:disabled { opacity: .45; }
+button:focus { outline: 2px solid #ffc857; outline-offset: -2px; }
+entry { background: #e6e8f0; color: #111; min-height: 38px; font-size: 18px; }
+textview, textview text { background: #1d2030; color: #cfd3e6; font-size: 15px; }
+label { color: #e6e8f0; } .status { font-size: 20px; font-weight: bold; } .info { color: #9aa3c7; font-size: 14px; }
+'''
+
+
+def gui(args):
+    import gi
+    gi.require_version('Gtk', '3.0'); gi.require_version('Gdk', '3.0')
+    from gi.repository import Gdk, GLib, Gtk
+    import cairo
+
+    class App:
+        def __init__(self):
+            self.game, self.bot = Game(), Bot()
+            self.mode, self.me, self.user_flip = 'bot', chess.WHITE, False
+            self.level = min(max(int(load_cfg().get('level', 2)), 0), len(LEVELS) - 1)
+            self.sel, self.targets, self.cursor, self.cursor_on = None, set(), chess.E2, False
+            self.think_id, self.thinking, self.host, self.remote, self.remote_id = 0, False, None, None, 0
+            self.note, self.seen_ver, self.seen_conn = '', -1, None
+
+            css = Gtk.CssProvider(); css.load_from_data(CSS)
+            Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            w = self.win = Gtk.Window(title='DS Chess'); w.set_default_size(800, 520); w.move(0, 0)
+            w.connect('destroy', self.quit); w.connect('key-press-event', self.on_key)
+            row = Gtk.Box(spacing=12); row.set_border_width(10); w.add(row)
+
+            self.da = Gtk.DrawingArea(); self.da.set_size_request(480, 480); self.da.set_can_focus(True)
+            self.da.add_events(Gdk.EventMask.BUTTON_PRESS_MASK); self.da.connect('draw', self.on_draw)
+            self.da.connect('button-press-event', self.on_click); row.pack_start(self.da, False, False, 0)
+
+            side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); side.set_size_request(270, -1); row.pack_start(side, True, True, 0)
+            self.status = Gtk.Label(xalign=0); self.status.set_line_wrap(True); self.status.get_style_context().add_class('status')
+            self.status.set_size_request(270, 56); side.pack_start(self.status, False, False, 0)
+            self.info = Gtk.Label(xalign=0); self.info.set_line_wrap(True); self.info.get_style_context().add_class('info')
+            self.info.set_size_request(270, 50); side.pack_start(self.info, False, False, 0)
+            sc = Gtk.ScrolledWindow(); sc.set_min_content_height(100); self.moves = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD)
+            sc.add(self.moves); side.pack_start(sc, True, True, 0); self.scroll = sc
+            grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True); side.pack_start(grid, False, False, 0)
+            self.btn = {}
+            for i, (key, label) in enumerate((('new', 'New game'), ('undo', 'Undo'), ('flip', 'Flip board'), ('level', ''),
+                                              ('resign', 'Resign'), ('friend', 'Play a friend'))):
+                b = self.btn[key] = Gtk.Button(label=label); b.connect('clicked', getattr(self, 'do_' + key)); b.set_can_focus(False)
+                grid.attach(b, i % 2, i // 2, 1, 1)
+            q = Gtk.Button(label='Quit'); q.connect('clicked', self.quit); q.set_can_focus(False); grid.attach(q, 0, 3, 2, 1)
+            GLib.timeout_add(500, self.tick)
+            w.show_all(); self.da.grab_focus(); self.refresh()
+            self.pending_start = None
+
+        # -------------------------------------------------- bits of state
+        @property
+        def flipped(self): return (self.me == chess.BLACK) != self.user_flip
+
+        def my_turn(self):
+            g = self.game
+            return g.result()[0] == '*' and g.board.turn == self.me and not self.thinking
+
+        def quit(self, *_):
+            self.remote_id += 1
+            if self.host: self.host.stop()
+            self.bot.stop(); Gtk.main_quit()
+
+        # -------------------------------------------------- drawing
+        def on_draw(self, da, cr):
+            s = min(da.get_allocated_width(), da.get_allocated_height()) / 8.0
+            g = self.game
+            with g.lock:
+                b, last = g.board, g.last
+                pieces = {sq: b.piece_at(sq) for sq in chess.SQUARES if b.piece_at(sq)}
+                check_sq = b.king(b.turn) if b.is_check() else None
+            for r in range(8):
+                for c in range(8):
+                    f, k = (7 - c, r) if self.flipped else (c, 7 - r)
+                    sq, x, y = chess.square(f, k), c * s, r * s
+                    cr.set_source_rgb(*(LIGHT if (f + k) % 2 else DARK)); cr.rectangle(x, y, s, s); cr.fill()
+                    if last and sq in (last.from_square, last.to_square):
+                        cr.set_source_rgba(1, 0.78, 0.34, 0.38); cr.rectangle(x, y, s, s); cr.fill()
+                    if sq == check_sq:
+                        cr.set_source_rgba(0.85, 0.2, 0.2, 0.6); cr.rectangle(x, y, s, s); cr.fill()
+                    p = pieces.get(sq)
+                    if p:
+                        cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL); cr.set_font_size(s * 0.86)
+                        gl = GLYPH[p.piece_type]; e = cr.text_extents(gl)
+                        cr.move_to(x + (s - e.width) / 2 - e.x_bearing, y + (s - e.height) / 2 - e.y_bearing); cr.text_path(gl)
+                        white = p.color == chess.WHITE
+                        cr.set_source_rgb(*((0.97, 0.97, 0.97) if white else (0.08, 0.08, 0.1))); cr.fill_preserve()
+                        cr.set_source_rgb(*((0.07, 0.07, 0.09) if white else (0.9, 0.9, 0.92))); cr.set_line_width(max(1.2, s / 38)); cr.stroke()
+                    if sq in self.targets:
+                        cr.set_source_rgba(1, 0.78, 0.34, 0.85)
+                        if p: cr.set_line_width(s / 12); cr.arc(x + s / 2, y + s / 2, s * 0.42, 0, 6.2832); cr.stroke()
+                        else: cr.arc(x + s / 2, y + s / 2, s * 0.15, 0, 6.2832); cr.fill()
+                    if sq == self.sel:
+                        cr.set_source_rgb(1, 0.78, 0.34); cr.set_line_width(5); cr.rectangle(x + 2.5, y + 2.5, s - 5, s - 5); cr.stroke()
+                    if self.cursor_on and sq == self.cursor:
+                        cr.set_source_rgb(1, 1, 1); cr.set_line_width(3); cr.set_dash([7, 5]); cr.rectangle(x + 5, y + 5, s - 10, s - 10); cr.stroke(); cr.set_dash([])
+                    cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD); cr.set_font_size(11)
+                    cr.set_source_rgba(0.1, 0.12, 0.2, 0.75)
+                    if c == 0: cr.move_to(x + 3, y + 13); cr.show_text(str(k + 1))
+                    if r == 7: cr.move_to(x + s - 11, y + s - 4); cr.show_text('abcdefgh'[f])
+
+        # -------------------------------------------------- input
+        def square_at(self, x, y):
+            s = min(self.da.get_allocated_width(), self.da.get_allocated_height()) / 8.0
+            c, r = int(x // s), int(y // s)
+            if not (0 <= c < 8 and 0 <= r < 8): return None
+            return chess.square(7 - c, r) if self.flipped else chess.square(c, 7 - r)
+
+        def on_click(self, da, ev):
+            sq = self.square_at(ev.x, ev.y); self.cursor_on = False
+            if sq is not None: self.cursor = sq; self.tap(sq)
+
+        def on_key(self, w, ev):
+            k = Gdk.keyval_name(ev.keyval)
+            if Gtk.Window.get_focus(w) not in (self.da, None) and k not in ('Up', 'Down', 'Left', 'Right'): return False
+            f, r = chess.square_file(self.cursor), chess.square_rank(self.cursor)
+            step = {'Left': (-1, 0), 'Right': (1, 0), 'Up': (0, 1), 'Down': (0, -1)}.get(k)
+            if step:
+                if self.flipped: step = (-step[0], -step[1])
+                self.cursor = chess.square(min(7, max(0, f + step[0])), min(7, max(0, r + step[1])))
+                self.cursor_on = True; self.da.queue_draw(); return True
+            if k in ('Return', 'KP_Enter', 'space'):
+                self.cursor_on = True; self.tap(self.cursor); return True
+            if k == 'Escape': self.deselect(); return True
+            return False
+
+        def deselect(self): self.sel, self.targets = None, set(); self.da.queue_draw()
+
+        def tap(self, sq):
+            if not self.my_turn(): return
+            g = self.game
+            if self.sel is not None and sq in self.targets:
+                cands = [m for m in g.board.legal_moves if m.from_square == self.sel and m.to_square == sq]
+                mv = cands[0]
+                if len(cands) > 1:
+                    pt = self.ask_promotion()
+                    if pt is None: return self.deselect()
+                    mv = next(m for m in cands if m.promotion == pt)
+                self.deselect(); self.play(mv); return
+            p = g.board.piece_at(sq)
+            if p and p.color == self.me:
+                self.sel = sq; self.targets = {m.to_square for m in g.board.legal_moves if m.from_square == sq}
+            else: self.sel, self.targets = None, set()
+            self.da.queue_draw()
+
+        def ask_promotion(self):
+            d = Gtk.Dialog(title='Promote to', transient_for=self.win, modal=True); box = d.get_content_area(); box.set_border_width(12)
+            row = Gtk.Box(spacing=8); box.add(row)
+            for pt in (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT):
+                b = Gtk.Button(label=GLYPH[pt]); b.get_child().set_markup(f'<span size="32000">{GLYPH[pt]}</span>')
+                b.connect('clicked', lambda _, pt=pt: d.response(pt)); row.pack_start(b, True, True, 0)
+            d.show_all(); r = d.run(); d.destroy(); return r if r > 0 else None
+
+        def choose(self, title, options, extra=None):
+            d = Gtk.Dialog(title=title, transient_for=self.win, modal=True); box = d.get_content_area(); box.set_spacing(8); box.set_border_width(14)
+            if extra: box.pack_start(Gtk.Label(label=extra, xalign=0), False, False, 0)
+            for i, o in enumerate(options):
+                b = Gtk.Button(label=o); b.connect('clicked', lambda _, i=i: d.response(100 + i)); box.pack_start(b, False, False, 0)
+            c = Gtk.Button(label='Cancel'); c.connect('clicked', lambda *_: d.response(Gtk.ResponseType.CANCEL)); box.pack_start(c, False, False, 0)
+            d.show_all(); r = d.run(); d.destroy(); return r - 100 if r >= 100 else None
+
+        # -------------------------------------------------- playing
+        def play(self, mv):
+            g = self.game
+            if self.mode == 'guest':
+                self.thinking = True; self.note = 'Sending move…'; self.refresh()
+                rid = self.remote_id
+
+                def send():
+                    code, d = self.remote.call('/api/move', {'uci': mv.uci()})
+                    GLib.idle_add(self.sent, rid, code, d)
+                threading.Thread(target=send, daemon=True).start(); return
+            g.push(mv)
+            if self.mode == 'bot': self.bot_turn()
+            self.refresh()
+
+        def sent(self, rid, code, d):
+            if rid != self.remote_id: return
+            self.thinking = False; self.note = ''
+            if code == 200: self.apply_remote(rid, d)
+            else: self.note = d.get('error', 'Move not accepted'); self.refresh()
+
+        def bot_turn(self):
+            g = self.game
+            if g.result()[0] != '*' or g.board.turn == self.me: return
+            self.think_id += 1; tid = self.think_id; self.thinking = True; board = g.board.copy(); level = self.level
+
+            def think():
+                m = self.bot.move(board, level); GLib.idle_add(self.bot_done, tid, m)
+            threading.Thread(target=think, daemon=True).start()
+
+        def bot_done(self, tid, m):
+            if tid != self.think_id: return
+            self.thinking = False
+            if self.mode == 'bot' and m in self.game.board.legal_moves: self.game.push(m)
+            self.refresh()
+
+        # -------------------------------------------------- buttons
+        def do_new(self, *_):
+            self.da.grab_focus()
+            if self.mode == 'guest': self.note = 'The host starts a new game.'; return self.refresh()
+            if self.mode == 'host':                       # rematch with colours swapped
+                self.host.hc = not self.host.hc; self.me = not self.host.hc; self.game.reset(); self.after_reset(); return
+            i = self.choose('New game', ['Play White', 'Play Black', 'Random'])
+            if i is None: return
+            self.me = [chess.WHITE, chess.BLACK, random.choice([chess.WHITE, chess.BLACK])][i]; self.user_flip = False
+            self.think_id += 1; self.thinking = False; self.game.reset(); self.after_reset()
+
+        def after_reset(self):
+            self.deselect(); self.note = ''
+            if self.mode == 'bot': self.bot_turn()
+            self.refresh()
+
+        def do_undo(self, *_):
+            self.da.grab_focus()
+            if self.mode != 'bot' or self.thinking: return
+            g = self.game; n = 0
+            while g.board.move_stack and (n == 0 or g.board.turn != self.me): g.pop(); n += 1
+            self.deselect(); self.refresh()
+
+        def do_flip(self, *_): self.user_flip = not self.user_flip; self.da.grab_focus(); self.da.queue_draw()
+
+        def do_level(self, *_):
+            self.da.grab_focus()
+            if self.mode != 'bot': return
+            self.level = (self.level + 1) % len(LEVELS); save_cfg(level=self.level); self.refresh()
+
+        def do_resign(self, *_):
+            self.da.grab_focus()
+            if self.game.result()[0] != '*': return
+            if self.choose('Resign this game?', ['Yes, resign']) != 0: return
+            if self.mode == 'guest':
+                rid = self.remote_id
+                threading.Thread(target=lambda: GLib.idle_add(self.sent, rid, *self.remote.call('/api/resign', {})), daemon=True).start()
+            else: self.game.resign(self.me); self.think_id += 1; self.thinking = False; self.refresh()
+
+        def do_friend(self, *_):
+            self.da.grab_focus()
+            opts = ['Host a game (a friend joins me)', 'Join a friend\'s game'] + (['Stop and play the bot'] if self.mode != 'bot' else [])
+            i = self.choose('Play a friend', opts, 'Friends on a phone or PC open the address in a browser.\nA friend on another DS taps "Join".')
+            if i is None: return
+            self.leave()
+            if i == 0: self.start_host()
+            elif i == 1: self.join_dialog()
+            else: self.new_bot_game()
+
+        def leave(self):
+            self.remote_id += 1; self.think_id += 1; self.thinking = False
+            if self.host: self.host.stop(); self.host = None
+            self.remote = None
+
+        def new_bot_game(self):
+            self.mode, self.me, self.user_flip, self.note = 'bot', chess.WHITE, False, ''
+            self.game.reset(); self.after_reset()
+
+        def start_host(self):
+            i = self.choose('I play', ['White', 'Black', 'Random'])
+            if i is None: return self.new_bot_game()
+            self.me = [chess.WHITE, chess.BLACK, random.choice([chess.WHITE, chess.BLACK])][i]; self.user_flip = False
+            self.game.reset(); self.mode = 'host'
+            try:
+                self.host = Host(self.game, self.me); self.host.start()
+            except OSError as e:
+                self.note = f'Cannot host: {e}'; return self.new_bot_game()
+            self.after_reset()
+
+        def join_dialog(self):
+            d = Gtk.Dialog(title='Join a game', transient_for=self.win, modal=True); box = d.get_content_area(); box.set_spacing(8); box.set_border_width(14)
+            box.pack_start(Gtk.Label(label='Games on your Wi-Fi (or type an address):', xalign=0), False, False, 0)
+            combo = Gtk.ComboBoxText.new_with_entry(); box.pack_start(combo, False, False, 0)
+            msg = Gtk.Label(label='Searching…', xalign=0); box.pack_start(msg, False, False, 0)
+            box.pack_start(Gtk.Label(label='PIN shown on the host:', xalign=0), False, False, 0)
+            pin = Gtk.Entry(); pin.set_max_length(4); pin.set_input_purpose(Gtk.InputPurpose.DIGITS); box.pack_start(pin, False, False, 0)
+            err = Gtk.Label(label='', xalign=0); box.pack_start(err, False, False, 0)
+            row = Gtk.Box(spacing=8); box.pack_start(row, False, False, 0)
+            scan, ok, cancel = Gtk.Button(label='Search again'), Gtk.Button(label='Join'), Gtk.Button(label='Cancel')
+            for b in (scan, ok, cancel): row.pack_start(b, True, True, 0)
+            alive = {'on': True}
+
+            def do_scan(*_):
+                msg.set_text('Searching…')
+
+                def work():
+                    found = discover()
+                    GLib.idle_add(show, found)
+                threading.Thread(target=work, daemon=True).start()
+
+            def show(found):
+                if not alive['on']: return
+                combo.remove_all()
+                for addr, name in found.items(): combo.append_text(addr)
+                if found: combo.set_active(0)
+                msg.set_text('Found: ' + ', '.join(f'{n} ({a})' for a, n in found.items()) if found else 'No game found. Type the address, e.g. 192.168.1.20:8090')
+            scan.connect('clicked', do_scan); cancel.connect('clicked', lambda *_: d.response(Gtk.ResponseType.CANCEL))
+
+            def try_join(*_):
+                addr = combo.get_child().get_text().strip()
+                if not addr or len(pin.get_text()) != 4: err.set_text('Type the address and the 4-digit PIN.'); return
+                err.set_text('Joining…'); remote = Remote(addr, pin.get_text())
+
+                def work():
+                    try: code, data = remote.join()
+                    except OSError as e: code, data = 0, {'error': 'cannot reach it: ' + str(getattr(e, 'reason', e))}
+                    GLib.idle_add(done, remote, code, data)
+                threading.Thread(target=work, daemon=True).start()
+
+            def done(remote, code, data):
+                if not alive['on']: return
+                if code == 200: alive['on'] = False; d.response(Gtk.ResponseType.OK); self.joined = (remote, data)
+                else: err.set_text(data.get('error') or f'Failed ({code})')
+            ok.connect('clicked', try_join); pin.connect('activate', try_join)
+            self.joined = None; d.show_all(); do_scan(); d.run(); alive['on'] = False; d.destroy()
+            if self.joined: self.start_guest(*self.joined, ) 
+            else: self.new_bot_game()
+
+        def start_guest(self, remote, data):
+            self.mode, self.remote = 'guest', remote; self.remote_id += 1; rid = self.remote_id
+            self.me = chess.WHITE if data['color'] == 'w' else chess.BLACK; self.user_flip = False
+            self.game.reset(); self.deselect(); self.note = ''; self.refresh()
+            threading.Thread(target=self.poll_loop, args=(rid,), daemon=True).start()
+
+        def poll_loop(self, rid):
+            bad = 0
+            while self.remote_id == rid:
+                try:
+                    code, d = self.remote.call('/api/state')
+                    if code == 200: bad = 0; GLib.idle_add(self.apply_remote, rid, d)
+                    else: bad += 1; GLib.idle_add(self.set_note, rid, d.get('error', f'Error {code}') if code != 401 else 'Disconnected from the host')
+                except OSError: bad += 1; GLib.idle_add(self.set_note, rid, 'Connection lost, retrying…')
+                time.sleep(0.7)
+
+        def set_note(self, rid, text):
+            if rid == self.remote_id: self.note = text; self.refresh()
+
+        def apply_remote(self, rid, d):
+            if rid != self.remote_id: return
+            g = self.game
+            with g.lock:
+                g.board = chess.Board(d['fen']); g.moves = list(d['moves']); g.ver += 1
+                g.last = chess.Move.from_uci(d['last']) if d.get('last') else None
+                g.override = (d['result'], d['reason']) if d['over'] else None
+            me = chess.WHITE if d.get('you') == 'w' else chess.BLACK
+            if me != self.me: self.me, self.user_flip = me, False
+            self.note = ''
+            if not self.my_turn() or d['over']: self.deselect()
+            self.refresh()
+
+        # -------------------------------------------------- showing things
+        def status_text(self):
+            g = self.game; res, why = g.result()
+            if res != '*':
+                if res == '1/2-1/2': return 'Draw: ' + why
+                win = (res == '1-0') == (self.me == chess.WHITE)
+                return ('You win' if win else ('Bot wins' if self.mode == 'bot' else 'You lose')) + f' ({why})'
+            mine = g.board.turn == self.me
+            who = {'bot': ('Your move', 'Bot is thinking…'), 'host': ('Your move', "Friend's move"), 'guest': ('Your move', "Opponent's move")}[self.mode]
+            return who[0 if mine else 1] + (' – check!' if g.board.is_check() else '')
+
+        def refresh(self):
+            self.status.set_text(self.status_text())
+            if self.mode == 'bot': info = f'Bot: {LEVELS[self.level][0]}. You play {"White" if self.me == chess.WHITE else "Black"}.'
+            elif self.mode == 'host':
+                h = self.host
+                info = f'Hosting. Friends: open http://{h.ip}:{h.port}  PIN {h.pin}\n' + ('Friend connected.' if h.connected else 'Waiting for a friend…')
+            else: info = f'Connected to {self.remote.addr}. You play {"White" if self.me == chess.WHITE else "Black"}.'
+            self.info.set_text(self.note or info)
+            b = self.btn
+            b['level'].set_label(f'Level: {LEVELS[self.level][0]}'); b['level'].set_sensitive(self.mode == 'bot')
+            b['undo'].set_sensitive(self.mode == 'bot' and not self.thinking)
+            b['new'].set_label('Rematch' if self.mode == 'host' else 'New game'); b['new'].set_sensitive(self.mode != 'guest')
+            b['friend'].set_label('Play a friend' if self.mode == 'bot' else 'Friend menu')
+            buf = self.moves.get_buffer(); mv = self.game.moves
+            buf.set_text('  '.join(f'{i // 2 + 1}. {mv[i]}' + (f' {mv[i + 1]}' if i + 1 < len(mv) else '') for i in range(0, len(mv), 2)))
+            GLib.idle_add(lambda: self.scroll.get_vadjustment().set_value(self.scroll.get_vadjustment().get_upper()) and False)
+            self.da.queue_draw(); self.seen_ver = self.game.ver
+
+        def tick(self):                       # a friend's move arrives in the game object: show it
+            if self.mode == 'host' and (self.game.ver != self.seen_ver or self.host.connected != self.seen_conn):
+                self.seen_conn = self.host.connected; self.refresh()
+            return True
+
+    app = App()
+    if args.get('join'):
+        remote = Remote(args['join'], args.get('pin', ''))
+        code, data = remote.join()
+        if code == 200: app.start_guest(remote, data)
+        else: app.note = data.get('error', f'Could not join ({code})'); app.refresh()
+    Gtk.main()
+
+
+# ---------------------------------------------------------------- command line
+def serve(args):
+    level = min(max(int(args.get('level', 3)) - 1, 0), len(LEVELS) - 1)
+    play = args.get('play', 'r'); guest = {'w': chess.WHITE, 'b': chess.BLACK}.get(play, random.choice([chess.WHITE, chess.BLACK]))
+    game = Game(); host = Host(game, not guest, pin=args.get('pin'), bot_level=level); host.start()
+    print(f'DS Chess is hosting a game against the bot ({LEVELS[level][0]}). The visitor plays {"White" if guest else "Black"}.')
+    print(f'Open http://{host.ip}:{host.port}  PIN {host.pin}', flush=True)
+    try:
+        while True: time.sleep(3600)
+    except KeyboardInterrupt: host.stop()
+
+
+def bench():
+    bot, b = Bot(), chess.Board()
+    for san in ('e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6'): b.push_san(san)
+    for i, (name, *_rest) in enumerate(LEVELS):
+        t = time.time(); m = bot.move(b, i); print(f'{i + 1} {name:9s} {b.san(m):6s} {time.time() - t:5.2f}s', flush=True)
+    bot.stop()
+
+
+if __name__ == '__main__':
+    a, args, i = sys.argv[1:], {}, 0
+    while i < len(a):
+        if a[i] in ('--serve', '--bench'): args[a[i][2:]] = True
+        elif a[i] in ('--join', '--pin', '--level', '--play') and i + 1 < len(a): args[a[i][2:]] = a[i + 1]; i += 1
+        i += 1
+    if args.get('bench'): bench()
+    elif args.get('serve'): serve(args)
+    else: gui(args)

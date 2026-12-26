@@ -139,10 +139,23 @@
    "icon": "x-office-spreadsheet"
   },
   {
-   "id": "chess",
-   "name": "Chess",
+   "id": "dschess",
+   "name": "DS Chess",
    "cat": "Games",
-   "desc": "Play chess against the computer (XBoard + GNU Chess).",
+   "desc": "Chess against a bot (7 levels) or a friend over Wi-Fi: another DS, or a phone or PC browser. Made for the DS, works with the D-pad.",
+   "note": "friends on a phone or PC just open the address it shows; nothing to install on their side",
+   "size": "5 MB",
+   "script": "store/scripts/dschess-install.sh",
+   "check": "test -x /usr/bin/gnuchess && python3 -c 'import cairo' && test -d /usr/local/lib/dschess-deps/chess",
+   "launch": "dschess",
+   "remove": "rm -rf /usr/local/lib/dschess-deps",
+   "icon": "dschess"
+  },
+  {
+   "id": "chess",
+   "name": "Chess (XBoard)",
+   "cat": "Games",
+   "desc": "Classic desktop chess against GNU Chess (XBoard). DS Chess is the one made for this device.",
    "size": "1.1 MB",
    "pkgs": [
     "xboard",

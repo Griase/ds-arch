@@ -82,3 +82,15 @@ Menu > Wallpaper opens a picker with six flat wallpapers. To add your own, put p
 ## Send files (no FTP program needed)
 
 Menu > Send files shows a web address and a 4-digit PIN. Open the address in any browser on the same Wi-Fi (PC, Mac, phone), type the PIN and drop your files on the page. Pictures go to the wallpaper folder, anything else to `Received`. The wallpaper picker has a "Send from PC" button that does the same. Sharing only runs while that window is open; wrong PINs lock it for a minute. Files are read at `/root/Wallpapers` and `/root/Received` inside the Arch system. To copy files *off* the DS, `scp` over SSH still works.
+
+## DS Chess
+
+Menu > Chess (or the store: Games > DS Chess). Play the bot at seven levels (Beginner to Maximum; the bot is GNU Chess, the three weakest levels also make deliberate mistakes so beginners can win), or play a friend:
+
+- **Host a game**: the window shows an address and a 4-digit PIN. A friend on a phone or PC opens the address in a browser and types the PIN. Nothing to install on their side.
+- **Join a game**: another DS lists games it finds on the Wi-Fi by itself, or you type the address. Same PIN.
+- Controls: tap the screen, or D-pad + A (Enter) to pick and drop a piece, B (Esc) to cancel.
+- `dschess --serve --level 4 --play w --pin 1234` hosts a bot game with no window; `dschess --bench` times the bot at each level.
+
+The page is plain HTTP, so only use it on a Wi-Fi you trust. The PIN keeps others on the network out; five wrong tries lock it for a minute.
+
