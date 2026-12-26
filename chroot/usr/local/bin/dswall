@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# Wallpaper picker for the DS desktop. Tap a picture to set it.
+#   dswall                open the picker
+#   dswall --set FILE     set one picture
+#   dswall --random       set a random one
+# Pictures come from /usr/share/dswall, /root/Wallpapers and the Wallpapers folder on the SD card
+# (the one you can open on a PC). Any png, jpg, bmp or webp works; 800x600 fits best.
+import os, random, subprocess, sys
+import gi
+gi.require_version('Gtk', '3.0')
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
+
+DIRS = ['/usr/share/dswall', '/root/Wallpapers', '/proc/1/root/mnt/sdcard/Wallpapers']
+EXT = ('.png', '.jpg', '.jpeg', '.bmp', '.webp')
+
+
+def pictures():
+    out = []
+    for d in DIRS:
+        try: out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.lower().endswith(EXT)]
+        except OSError: pass
+    return out
+
+
+def apply(path):
+    subprocess.run(['pcmanfm', '--set-wallpaper', path, '--wallpaper-mode', 'crop'])
+
+
+CSS = b'''
+window, flowbox, scrolledwindow { background: #161821; color: #e8eaf2; }
+flowboxchild { padding: 6px; border-radius: 6px; }
+flowboxchild:focus, flowboxchild:selected { outline: 3px solid #ffc857; outline-offset: -3px; background: #232636; }
+button { background: #2f3760; color: #fff; border-radius: 6px; padding: 8px 18px; border: none; }
+button:focus { outline: 3px solid #ffc857; outline-offset: -3px; }
+label { font-size: 14px; }
+'''
+
+
+class Picker(Gtk.Window):
+    def __init__(self):
+        super().__init__(title='Wallpaper')
+        self.set_default_size(800, 562)
+        self.move(0, 0)
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(10)
+        self.add(box)
+        top = Gtk.Box(spacing=8)
+        self.title = Gtk.Label(label='Tap a picture to use it as the wallpaper')
+        self.title.set_xalign(0)
+        top.pack_start(self.title, True, True, 0)
+        for text, fn in (('Close', lambda *_: Gtk.main_quit()), ('Random', self.random)):
+            b = Gtk.Button(label=text)
+            b.connect('clicked', fn)
+            top.pack_end(b, False, False, 0)
+        box.pack_start(top, False, False, 0)
+        sw = Gtk.ScrolledWindow()
+        sw.set_vexpand(True)
+        box.pack_start(sw, True, True, 0)
+        self.fb = Gtk.FlowBox()
+        self.fb.set_min_children_per_line(4)
+        self.fb.set_max_children_per_line(4)
+        self.fb.set_homogeneous(True)
+        self.fb.set_valign(Gtk.Align.START)
+        self.fb.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.fb.set_activate_on_single_click(True)
+        self.fb.connect('child-activated', lambda fb, child: self.use(child))
+        sw.add(self.fb)
+        self.kids = []
+        for p in pictures():
+            try: pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(p, 168, 126, True)
+            except GLib.Error: continue
+            item = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            item.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+            item.pack_start(Gtk.Label(label=os.path.splitext(os.path.basename(p))[0][:20]), False, False, 0)
+            child = Gtk.FlowBoxChild()
+            child.add(item)
+            child.path = p
+            self.fb.add(child)
+            self.kids.append(child)
+        if not self.kids:
+            self.title.set_text('No pictures found. Put some in the Wallpapers folder on the SD card.')
+        self.connect('destroy', Gtk.main_quit)
+        self.show_all()
+        if self.kids: self.kids[0].grab_focus()
+
+    def use(self, child):
+        apply(child.path)
+        self.fb.select_child(child)
+        self.title.set_text('Wallpaper set: ' + os.path.splitext(os.path.basename(child.path))[0])
+
+    def random(self, *_):
+        if self.kids: self.use(random.choice(self.kids))
+
+
+if len(sys.argv) > 2 and sys.argv[1] == '--set':
+    apply(sys.argv[2])
+elif len(sys.argv) > 1 and sys.argv[1] == '--random':
+    p = pictures()
+    if p: apply(random.choice(p))
+else:
+    Picker()
+    Gtk.main()

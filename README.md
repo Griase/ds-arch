@@ -74,3 +74,7 @@ The repo it uses is set at the top of `store/dsapps.py` (`REPO`) or in `/root/.c
 ## License
 
 MIT, see `LICENSE`. Not affiliated with Anbernic. Use at your own risk: this replaces what runs at boot on the DS (the original files are backed up first).
+
+## Wallpapers
+
+Menu > Wallpaper opens a picker with six flat wallpapers. To add your own, put png or jpg pictures (800x600 fits best) in the `Wallpapers` folder on the SD card, which you can open on a PC. `tools/make_wallpapers.py` draws the built-in ones.

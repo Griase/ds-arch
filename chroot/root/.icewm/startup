@@ -1,3 +1,8 @@
 #!/bin/sh
 echo "Xft.dpi: 110" | xrdb -merge
 pcmanfm --desktop &
+# First start only: a nice wallpaper to begin with (pick another any time: Menu > Wallpaper)
+[ -e /root/.config/dswall.done ] || { mkdir -p /root/.config; sleep 2; dswall --set /usr/share/dswall/dusk.png; touch /root/.config/dswall.done; } &
+# The background manager died once in a live session: bring it back if it is ever gone, and note it in a log
+( while sleep 15; do pgrep -f 'pcmanfm --desktop' >/dev/null || { echo "$(date '+%T') restarting pcmanfm" >> /tmp/pcmanfm-restarts.log; pcmanfm --desktop & }; done ) &
+
