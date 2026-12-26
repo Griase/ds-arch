@@ -58,6 +58,7 @@ def update_software():
         if keep and os.path.exists(d): return
         if os.path.exists(d): os.makedirs(os.path.dirname(os.path.join(bak, d.lstrip('/'))), exist_ok=True); shutil.copy2(d, os.path.join(bak, d.lstrip('/')))
         os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(s, d); n += 1
+        if d.startswith('/usr/local/bin/') or d.endswith('/.icewm/startup'): os.chmod(d, 0o755)   # IceWM skips a startup file that is not executable
     for name in os.listdir(f'{src}/card'): put(f'{src}/card/{name}', f'{CARD}/{name}')
     for root, _, files in os.walk(f'{src}/chroot'):
         for f in files: put(os.path.join(root, f), '/' + os.path.relpath(os.path.join(root, f), f'{src}/chroot').replace(os.sep, '/'), keep=(f == 'Choices'))

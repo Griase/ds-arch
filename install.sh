@@ -21,7 +21,7 @@ chmod +x $B/*.sh
 ( cd $H/chroot && find . -type f ) | while read -r f; do
   d=$B/arch/$f; case "$f" in */Choices) [ -f "$d" ] && continue;; esac   # keep the browser settings you changed
   mkdir -p "$(dirname "$d")"; cp "$H/chroot/$f" "$d"; done
-chmod +x $B/arch/usr/local/bin/*
+chmod +x $B/arch/usr/local/bin/*; chmod +x $B/arch/root/.icewm/startup
 cp $H/store/dsapps.py $B/arch/usr/local/bin/dsapps; chmod +x $B/arch/usr/local/bin/dsapps
 cp $H/store/catalog.json $B/arch/usr/local/share/dsapps/catalog.json
 mkdir -p /mnt/sdcard/Roms/APPS; cp $H/apps/*.sh /mnt/sdcard/Roms/APPS/
