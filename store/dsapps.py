@@ -4,6 +4,7 @@
 import io, json, os, shutil, ssl, subprocess, sys, tarfile, tempfile, threading, time, urllib.request
 import gi
 gi.require_version('Gtk', '3.0')
+gi.require_version('Gdk', '3.0')   # GTK 4 is installed too (GNOME games): never let Gdk default to 4.0
 from gi.repository import Gdk, GLib, Gtk
 
 REPO, BRANCH = 'Griase/ds-arch', 'main'   # where the catalog and updates come from; override in /root/.config/dsapps.json
