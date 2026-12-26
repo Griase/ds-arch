@@ -35,6 +35,10 @@ Made and tested on the RG DS Plus (stock Buildroot Linux 6.1 aarch64, Weston, 1 
 
 ## Controls
 
+- DS buttons on the desktop: left stick = mouse (push harder to go faster), A = Enter, B = Esc, X = Backspace, Y = Tab,
+  L1 / R1 = left / right click (hold to drag), L2 / R2 = scroll up / down, Start = start menu, D-pad = arrow keys.
+  Select + Start (or the power button) closes the desktop and goes back to the DS menu.
+
 - Bottom screen: drag in the top box = mouse, tap = click, two fingers = scroll. Keys under it: Click, Right, Menu (start menu), A-/A+ (zoom), Vol-/Vol+, Bri-/Bri+, Quit.
 - Hardware volume buttons change the DS volume; a bar shows on both screens.
 - *Menu → Wi-Fi* connects to a network. *Menu → Power* goes back to the DS menu, restarts or shuts down.

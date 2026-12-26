@@ -11,6 +11,10 @@ WIDE = {'Click': 3, 'Right': 2, 'Quit': 1.3, 'Tab': 1.3, 'Ctrl': 1.4, 'Shift': 1
 SEND = {'Esc': 'Escape', 'Enter': 'Return', 'Bksp': 'BackSpace', 'Space': 'space', 'Tab': 'Tab', '←': 'Left', '↓': 'Down', '↑': 'Up',
         '→': 'Right', 'PgUp': 'Prior', 'PgDn': 'Next', 'Menu': 'Super_L', 'A-': 'ctrl+minus', 'A+': 'ctrl+plus'}
 MOUSE = {'Click': 1, 'Right': 3}
+WHEEL = {'WheelUp': 4, 'WheelDown': 5}
+# DS buttons by SDL number (A=0 B=1 Y=2 X=3 L1=4 R1=5 Select=6 Start=7 stick press=9 L2=10 R2=11)
+PADKEY = {0: 'Enter', 1: 'Esc', 2: 'Tab', 3: 'Bksp', 4: 'Click', 5: 'Right', 7: 'Menu', 9: 'Click', 10: 'WheelUp', 11: 'WheelDown'}
+STICK_SPEED, STICK_DEAD = 700, .15   # pointer speed at full push (pixels per second) and the dead zone around the middle
 
 # Xvfb keeps its picture in a file in RAM: show that file directly
 fb = sys.argv[1]
@@ -51,11 +55,16 @@ def press(k):
     if k in ('Bri-', 'Bri+'): brightness(1 if k == 'Bri+' else -1); return
     if k in ('Ctrl', 'Alt', 'Shift'): mods.symmetric_difference_update({k}); return
     if k in MOUSE: do(f'mousedown {MOUSE[k]}\n'); return
+    if k in WHEEL: do(f'click {WHEEL[k]}\n'); return
     do('key ' + ''.join(m.lower() + '+' for m in ('Ctrl', 'Alt') if m in mods)
        + ('shift+' if 'Shift' in mods and k in SEND else '') + (SEND.get(k) or f'U{ord(kb.label(k)):04X}') + '\n'); mods.clear()
 
-if S.SDL_NumJoysticks() > 0: S.SDL_JoystickOpen(0)
-HAT, PADKEY = {1: '↑', 2: '→', 4: '↓', 8: '←'}, {0: 'Click', 1: 'Right'}
+for _i in range(S.SDL_NumJoysticks()): S.SDL_JoystickOpen(_i)
+HAT = {1: '↑', 2: '→', 4: '↓', 8: '←'}
+stick, sfrac, slast = [0, 0], [0., 0.], time.time()  # left stick (axes 0 and 1), leftover fractions of a pixel, time of the last move
+def push(a):  # -32768..32767 to -1..1, dead zone cut out, gentle near the middle
+    v = abs(a) / 32767
+    return 0. if v < STICK_DEAD else (1 if a > 0 else -1) * min(1, (v - STICK_DEAD) / (1 - STICK_DEAD)) ** 2
 ev, get = C.create_string_buffer(64), lambda f, o: struct.unpack_from(f, ev, o)
 fingers, pads, scroll, again, seen, active = {}, {}, 0, 0, None, 0  # finger -> key, finger -> [time, distance]
 draw(); mark('first draw')
@@ -63,10 +72,14 @@ frst = 0
 try:
     while True:
         now = time.time(); wait = 30 if now - active < 2 else 120  # slow down when nothing moves
+        if stick[0] or stick[1]: wait = 12
         while S.SDL_WaitEventTimeout(ev, wait):
             wait, t, now = 0, get('I', 0)[0], time.time(); active = now
             if t == 0x100: raise SystemExit
             if t == 0x200: seen = None; info_at = 0; draw()  # exposed, or the volume bar came or went: redraw
+            if t == 0x600:
+                ax = get('B', 12)[0]
+                if ax < 2: stick[ax] = get('h', 16)[0]
             if t in (0x700, 0x702, 0x701):
                 who, (x, y, dx, dy) = get('q', 16)[0], [v * n for v, n in zip(get('4f', 24), (bot.w, bot.h) * 2)]
             elif t in (0x603, 0x604): who, k = -1 - get('B', 12)[0], PADKEY.get(get('B', 12)[0])
@@ -88,9 +101,16 @@ try:
                 elif who in fingers:
                     k = fingers.pop(who); draw()
                     if k in MOUSE: do(f'mouseup {MOUSE[k]}\n')
+        px, py = push(stick[0]), push(stick[1])
+        if px or py:  # the stick moves the pointer for as long as it is held
+            sfrac[0] += px * STICK_SPEED * min(now - slast, .1); sfrac[1] += py * STICK_SPEED * min(now - slast, .1)
+            mx, my = int(sfrac[0]), int(sfrac[1])
+            if mx or my: do(f'mousemove_relative -- {mx} {my}\n'); sfrac[0] -= mx; sfrac[1] -= my; active = now
+        else: sfrac[:] = [0., 0.]
+        slast = now
         if fingers and now > again:
             for k in fingers.values():
-                if k in SEND and k != 'Menu': press(k)
+                if (k in SEND or k in WHEEL) and k != 'Menu': press(k)
             again = now + .05
         if time.time() - info_at > 10 and not fingers: draw()  # keep the clock and battery fresh
         if (sum_ := zlib.adler32(view)) != seen:

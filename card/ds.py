@@ -163,7 +163,7 @@ def _input():
                 if t == 1:
                     (keys.add if v else keys.discard)(code)
                     if v and code in (114, 115): volume(5 if code == 115 else -5)
-                    if (code == 116 and v == 1) or {314, 315} <= keys:
+                    if (code == 116 and v == 1) or {310, 311} <= keys:   # power button, or Select + Start
                         print('quit button', flush=True); _push(0x100); time.sleep(3); os._exit(0)
                     if files[f] and code == 0x14a and not v: cur.clear(); [p.pop(0x39, 0) for p in slots.values()]
                 if not files[f]: continue
