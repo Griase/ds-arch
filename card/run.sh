@@ -8,6 +8,9 @@ app=${1:-desk}
 # One app at a time: two desktops fight over the same X server and both die
 pgrep -f "$B/(desk|term|yt)\.py" >/dev/null && exit 0
 
+# Our own kernel: log what it found and go back to the stock one (does nothing on the stock kernel)
+[ -f "$B/ktest.sh" ] && sh "$B/ktest.sh" &
+
 # The menu switches the touch panel off (tpctrl=1) when it starts an app: switch it back on
 echo 0 >/sys/class/anbernic_misc/tpctrl 2>/dev/null
 

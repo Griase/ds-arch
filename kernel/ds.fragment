@@ -11,3 +11,5 @@ CONFIG_KEXEC=y
 # CONFIG_DEBUG_INFO_BTF is not set
 # CONFIG_DEBUG_INFO_REDUCED is not set
 # CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT is not set
+# If the kernel ever panics, restart after 10 seconds instead of hanging, so a test boot falls back to the normal one by itself
+CONFIG_PANIC_TIMEOUT=10
