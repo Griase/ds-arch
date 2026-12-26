@@ -1,0 +1,20 @@
+TaskBarShowWorkspaces=0
+TaskBarShowCPUStatus=0
+TaskBarShowMEMStatus=0
+TaskBarShowNetStatus=1
+TaskBarShowAPMStatus=1
+TaskBarShowMailboxStatus=0
+TaskBarShowShowDesktopButton=0
+TaskBarShowWindowListMenu=0
+TaskBarLaunchersFromLeft=1
+QuickSwitchToMinimized=1
+TimeFormat="%H:%M"
+MenuFontNameXft="DejaVu Sans:size=11"
+TitleFontNameXft="DejaVu Sans:size=11:bold"
+ToolTipFontNameXft="DejaVu Sans:size=10"
+NormalTaskBarFontNameXft="DejaVu Sans:size=10"
+ActiveTaskBarFontNameXft="DejaVu Sans:size=10:bold"
+NormalButtonFontNameXft="DejaVu Sans:size=11"
+ClockFontNameXft="DejaVu Sans:size=11"
+SmallIconSize=24
+MenuIconSize=24

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "id": "audacious",
+      "name": "Music player",
+      "cat": "Media",
+      "desc": "Plays music files (Audacious).",
+      "pkgs": [
+        "audacious"
+      ],
+      "launch": "audacious"
+    },
+    {
+      "id": "ytdlp",
+      "name": "YouTube downloader update",
+      "cat": "Media",
+      "desc": "Gets the newest yt-dlp from GitHub. Run it when YouTube stops working.",
+      "script": "store/scripts/ytdlp-update.sh",
+      "check": "test -e /root/yt-dlp"
+    },
+    {
+      "id": "abiword",
+      "name": "Word processor",
+      "cat": "Office",
+      "desc": "Write documents (AbiWord).",
+      "pkgs": [
+        "abiword"
+      ],
+      "launch": "abiword"
+    },
+    {
+      "id": "gnumeric",
+      "name": "Spreadsheet",
+      "cat": "Office",
+      "desc": "Spreadsheets (Gnumeric).",
+      "pkgs": [
+        "gnumeric"
+      ],
+      "launch": "gnumeric"
+    },
+    {
+      "id": "geany",
+      "name": "Code editor",
+      "cat": "Develop",
+      "desc": "Small editor for programming (Geany).",
+      "pkgs": [
+        "geany"
+      ],
+      "launch": "geany"
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "cat": "Develop",
+      "desc": "Download and manage code from GitHub.",
+      "pkgs": [
+        "git"
+      ]
+    },
+    {
+      "id": "gcc",
+      "name": "C compiler",
+      "cat": "Develop",
+      "desc": "gcc and make, for building programs.",
+      "pkgs": [
+        "gcc",
+        "make"
+      ]
+    },
+    {
+      "id": "vim",
+      "name": "Vim",
+      "cat": "Develop",
+      "desc": "Terminal text editor.",
+      "pkgs": [
+        "vim"
+      ]
+    },
+    {
+      "id": "fastfetch",
+      "name": "System info",
+      "cat": "System",
+      "desc": "Shows the system details in the terminal.",
+      "pkgs": [
+        "fastfetch"
+      ]
+    },
+    {
+      "id": "scrot",
+      "name": "Screenshot tool",
+      "cat": "System",
+      "desc": "Takes screenshots from the terminal: scrot file.png",
+      "pkgs": [
+        "scrot"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+prog "Terminal" utilities-terminal lxterminal
+prog "Files" system-file-manager pcmanfm
+prog "Web" web-browser netsurf
+prog "App Store" system-software-install /usr/local/bin/dsapps
+prog "Wi-Fi" network-wireless lxterminal -e /usr/local/bin/wifi

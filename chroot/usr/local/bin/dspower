@@ -1,0 +1,4 @@
+#!/bin/sh
+# dspower off|reboot : shuts the DS down from inside Arch
+sync
+case "$1" in off) exec chroot /proc/1/root /sbin/poweroff;; reboot) exec chroot /proc/1/root /sbin/reboot;; esac

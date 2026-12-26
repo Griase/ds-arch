@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "Xft.dpi: 110" | xrdb -merge
+pcmanfm --desktop &

@@ -1,0 +1,18 @@
+prog "Terminal" utilities-terminal lxterminal
+prog "Files" system-file-manager pcmanfm
+prog "Web" web-browser netsurf
+prog "App Store" system-software-install /usr/local/bin/dsapps
+prog "Text editor" accessories-text-editor mousepad
+prog "Images" image-x-generic viewnior
+prog "PDF" application-pdf evince
+prog "Calculator" accessories-calculator galculator
+prog "Archives" package-x-generic xarchiver
+prog "Task manager" utilities-system-monitor lxterminal -e htop
+prog "Wi-Fi" network-wireless lxterminal -e /usr/local/bin/wifi
+separator
+menu "Power" system-shutdown {
+  prog "Back to DS menu" go-previous /usr/local/bin/dsmenu
+  prog "Restart" view-refresh /usr/local/bin/dspower reboot
+  prog "Shut down" system-shutdown /usr/local/bin/dspower off
+}
+menuprog "All apps" folder icewm-menu-fdo

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Lists Wi-Fi networks and connects. Uses the DS's own NetworkManager from inside Arch.
+H="chroot /proc/1/root"
+$H /usr/bin/nmcli dev wifi rescan >/dev/null 2>&1; sleep 2
+$H /usr/bin/nmcli -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list
+printf '\nName to connect to (empty = stay as is): '; read -r s; [ -z "$s" ] && exit 0
+printf 'Password (empty = saved or open network): '; read -r p
+if [ -z "$p" ]; then $H /usr/bin/nmcli con up id "$s" || $H /usr/bin/nmcli dev wifi connect "$s"
+else $H /usr/bin/nmcli dev wifi connect "$s" password "$p"; fi
+printf '\nPress Enter to close'; read -r _

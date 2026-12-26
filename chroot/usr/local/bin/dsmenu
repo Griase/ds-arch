@@ -1,0 +1,3 @@
+#!/bin/sh
+# Closes the desktop: the DS menu comes back. Used by the Power menu.
+pkill -f 'card/desk.py'
