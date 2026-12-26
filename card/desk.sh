@@ -11,7 +11,8 @@ SOUND=/tmp/pulse-socket; [ -S $SOUND ] || SOUND=$(find /run /tmp -maxdepth 3 -na
 echo "sound: $SOUND"
 sh "$B/arch.sh" -c "
   rm -rf /tmp/.X1-lock /tmp/.X11-unix/X1 /dev/shm/fb; mkdir -p /dev/shm/fb
-  Xvfb :1 -screen 0 800x600x24 -dpi 110 -fbdir /dev/shm/fb &
+  # RANDR off: with it on, GTK sees a 1280x1024 monitor, so the desktop manager stretched wallpapers past the screen edge
+  Xvfb :1 -screen 0 800x600x24 -dpi 110 -fbdir /dev/shm/fb -extension RANDR &
   until [ -S /tmp/.X11-unix/X1 ]; do sleep .1; done
   export DISPLAY=:1 PULSE_SERVER=unix:/proc/1/root$SOUND; exec dbus-run-session icewm-session" &
 python3 "$B/desk.py" "$B/arch/dev/shm/fb/Xvfb_screen0" chroot "$B/arch" /usr/bin/env DISPLAY=:1 xdotool -
