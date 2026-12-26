@@ -1,11 +1,13 @@
 # Changes on top of the DS's own saved kernel config (kernel/stock.config, from the 6.1.141 the DS ships with).
+# Only what the DS really needs, nothing else.
 CONFIG_LOCALVERSION="-ds1"
 # CONFIG_LOCALVERSION_AUTO is not set
-# Smaller and faster build, nothing needs the debug tables
+# Our own driver for Anbernic's control block (LEDs, hall switch, haptic, sysfs flags)
+CONFIG_ANBERNIC_MISC=y
+# Lets a running kernel start another one without flashing, so later tests are safe
+CONFIG_KEXEC=y
+# The debug tables only make the build slower and bigger
 # CONFIG_DEBUG_INFO is not set
 # CONFIG_DEBUG_INFO_BTF is not set
 # CONFIG_DEBUG_INFO_REDUCED is not set
 # CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT is not set
-# What the stock kernel lacked and we want: test new kernels without flashing (kexec), layered file systems
-CONFIG_KEXEC=y
-CONFIG_OVERLAY_FS=y

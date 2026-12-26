@@ -17,13 +17,41 @@ jobs:
           git clone --depth 1 --branch develop-6.1 https://github.com/rockchip-linux/kernel.git linux
           git -C linux log -1 --format='%H %cd' | tee source-commit.txt
           head -n 5 linux/Makefile | tr '\n' ' '
+      - name: Our drivers
+        run: |
+          cp kernel/drivers/anbernic_misc.c linux/drivers/misc/anbernic_misc.c
+          # add the Kconfig entry before the closing endmenu, and the Makefile line
+          python3 - <<'PY'
+          p = 'linux/drivers/misc/Kconfig'
+          t = open(p).read().rstrip('\n')
+          assert t.endswith('endmenu'), 'unexpected end of drivers/misc/Kconfig'
+          t = t[:-len('endmenu')] + """config ANBERNIC_MISC
+          \ttristate "Anbernic RG DS Plus control block"
+          \tdepends on OF && GPIOLIB && PWM
+          \tdefault y
+          \thelp
+          \t  LEDs, hall switch, haptic motor and the /sys/class/anbernic_misc
+          \t  flags of the Anbernic RG DS Plus.
+
+          endmenu
+          """
+          open(p, 'w').write(t)
+          PY
+          printf '\nobj-$(CONFIG_ANBERNIC_MISC)\t+= anbernic_misc.o\n' >> linux/drivers/misc/Makefile
+          tail -n 12 linux/drivers/misc/Kconfig
       - name: Config
         working-directory: linux
         run: |
           cp ../kernel/stock.config .config
           ./scripts/kconfig/merge_config.sh -m .config ../kernel/ds.fragment
           make ARCH=arm64 CC=gcc-10 olddefconfig 2>&1 | tee ../olddefconfig.log
-          grep -E '^CONFIG_(LOCALVERSION|KEXEC|OVERLAY_FS|DEBUG_INFO)=' .config || true
+          grep -E '^CONFIG_(LOCALVERSION|KEXEC|ANBERNIC_MISC|DEBUG_INFO)=' .config || true
+          grep -q '^CONFIG_ANBERNIC_MISC=y' .config
+      - name: Compile our driver first
+        working-directory: linux
+        run: |
+          make ARCH=arm64 CC=gcc-10 -j"$(nproc)" prepare modules_prepare > ../prepare.log 2>&1 || { tail -n 40 ../prepare.log; exit 1; }
+          make ARCH=arm64 CC=gcc-10 W=1 drivers/misc/anbernic_misc.o 2>&1 | tee ../driver.log
       - name: Build
         working-directory: linux
         run: |
@@ -34,7 +62,8 @@ jobs:
       - name: Collect
         run: |
           mkdir out
-          cp linux/arch/arm64/boot/Image linux/.config source-commit.txt kernelrelease.txt olddefconfig.log out/
+          cp linux/arch/arm64/boot/Image source-commit.txt kernelrelease.txt olddefconfig.log driver.log out/
+          cp linux/.config out/kernel.config
           tail -n 400 build.log > out/build-log-tail.txt
           tar -C modules-out -czf out/modules.tar.gz lib
           (cd out && sha256sum Image modules.tar.gz > SHA256SUMS)
