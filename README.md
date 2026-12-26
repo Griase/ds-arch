@@ -61,3 +61,12 @@ The repo it uses is set at the top of `store/dsapps.py` (`REPO`) or in `/root/.c
 
 - Crash logs: `/tmp/card/logs/crash.log` and `*.prev.log` on the card.
 - The desktop is an X server (Xvfb) whose picture is shown by `desk.py`, so apps run in software: light apps are fine, browsers are slow. NetSurf (no JavaScript) is the fast browser.
+
+## Game mode and streaming
+
+- **Select** switches between Desktop mode and Game mode (a message shows on both screens). In Game mode the buttons send the keys of a game
+  profile, held for as long as the button is held. The built-in profile is for Path of Exile: A/B/Y/X = Q/W/R/E, L1 = left click, R1 = right click,
+  L2 = Shift, R2 = T, stick press = 5, D-pad = flasks 1-4, Start = Esc; the stick still moves the mouse.
+  To change it, copy `pad.example.json` to `pad.json` on the card (next to `desk.py`) and edit the keys (xdotool key names, `mouse1/2/3`).
+- **Moonlight** (taskbar / Menu / App Store) streams games from Sunshine on a PC. The DS has no hardware video decoder; the CPU decodes
+  1280x720 at 60 fps with room to spare. Pair once: open Moonlight, add the PC, type the PIN it shows into Sunshine's web page (https://PC:47990).

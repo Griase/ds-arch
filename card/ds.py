@@ -98,8 +98,8 @@ def osd_draw(p, font, cw, ch):
     if time.time() - osd[0] > 2: return
     c, h = (22, 24, 34), 96
     p.fill(0, 0, p.w, h, c); p.fill(0, h - 4, p.w, 4, HOT)
-    s = f'{osd[1]}  {round(osd[2] * 100)}%'; p.text(font, 28, 12, s, FG, c)
-    p.fill(28, 56, p.w - 56, 18, KEY); p.fill(28, 56, int((p.w - 56) * osd[2]), 18, HOT)
+    s = f'{osd[1]}' + (f'  {round(osd[2] * 100)}%' if osd[2] >= 0 else ''); p.text(font, 28, 12, s, FG, c)
+    if osd[2] >= 0: p.fill(28, 56, p.w - 56, 18, KEY); p.fill(28, 56, int((p.w - 56) * osd[2]), 18, HOT)
 
 # Direct input: the power button (or Start+Select) always closes the app, and if the
 # compositor passes on no touches, read the touchscreen ourselves and feed them to SDL.
@@ -107,7 +107,7 @@ import fcntl, glob, select, subprocess, threading, time
 OURS = 0x4453
 
 def osd_set(label, frac):
-    osd[:] = [time.time(), label, max(0, min(1, frac))]; _push(0x200)
+    osd[:] = [time.time(), label, frac if frac < 0 else min(1, frac)]; _push(0x200)   # frac below 0: text only, no bar
     threading.Timer(2.1, lambda: _push(0x200)).start()  # redraw once more so the bar goes away
 def _run(*a): subprocess.run(a, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 def volume(step):  # DS speaker volume, 0-100 in steps of 5 (the menu is not running, so nothing else handles the buttons)

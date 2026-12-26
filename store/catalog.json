@@ -340,6 +340,19 @@
    ],
    "run": "sl",
    "icon": "utilities-terminal"
+  },
+  {
+   "id": "moonlight",
+   "name": "Moonlight",
+   "cat": "Games",
+   "desc": "Play PC games on the DS: streams from Sunshine running on your PC.",
+   "note": "video is decoded by the CPU (720p60 is fine)",
+   "size": "45 MB",
+   "pkgs": [
+    "moonlight-qt"
+   ],
+   "launch": "moonlight",
+   "icon": "moonlight"
   }
  ]
 }

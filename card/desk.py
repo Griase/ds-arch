@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Two-screen desktop: Arch's desktop on the top screen, trackpad and touch keyboard on the bottom.
-import mmap, subprocess, time, zlib
+import json, mmap, subprocess, time, zlib
 from ds import *
 def mark(what): print(f"{what} up={open('/proc/uptime').read().split()[0]}", flush=True)  # boot timing, read it in desk.log
 mark('desk.py')
@@ -14,6 +14,13 @@ MOUSE = {'Click': 1, 'Right': 3}
 WHEEL = {'WheelUp': 4, 'WheelDown': 5}
 # DS buttons by SDL number (A=0 B=1 Y=2 X=3 L1=4 R1=5 Select=6 Start=7 stick press=9 L2=10 R2=11)
 PADKEY = {0: 'Enter', 1: 'Esc', 2: 'Tab', 3: 'Bksp', 4: 'Click', 5: 'Right', 7: 'Menu', 9: 'Click', 10: 'WheelUp', 11: 'WheelDown'}
+# Game mode (Select switches): the buttons send these keys instead, held for as long as the button is held.
+# Edit by copying pad.example.json to pad.json next to this file. Names are xdotool key names; mouse1 = left, mouse2 = middle, mouse3 = right.
+GAME = {'name': 'Path of Exile',
+        'buttons': {'0': 'q', '1': 'w', '2': 'r', '3': 'e', '4': 'mouse1', '5': 'mouse3', '7': 'Escape', '9': '5', '10': 'shift', '11': 't'},
+        'hat': {'up': '1', 'right': '2', 'down': '3', 'left': '4'}}
+try: GAME.update(json.load(open(os.path.join(D, 'pad.json'))))
+except (OSError, ValueError): pass
 STICK_SPEED, STICK_DEAD = 700, .15   # pointer speed at full push (pixels per second) and the dead zone around the middle
 
 # Xvfb keeps its picture in a file in RAM: show that file directly
@@ -45,8 +52,22 @@ def draw():
     if time.time() - info_at > 10: info, info_at = status(), time.time()
     bot.fill(0, 0, bot.w, PAD, BG); bot.fill(3, 3, bot.w - 6, PAD - 6, (26, 28, 36))
     bot.text(kb.font, 14, 10, info, (110, 116, 140), (26, 28, 36))
-    s = 'trackpad'; bot.text(kb.font, (bot.w - kb.cw * len(s)) // 2, (PAD - kb.ch) // 2, s, (80, 84, 100), (26, 28, 36))
+    s = f"game: {GAME['name']}" if game else 'trackpad'; bot.text(kb.font, (bot.w - kb.cw * len(s)) // 2, (PAD - kb.ch) // 2, s, (80, 84, 100), (26, 28, 36))
     kb.draw(fingers.values())
+
+game, held, hatnow = False, set(), 0
+def act(name, down):  # one game action: a key held down or released, or a mouse button
+    if name in held and down: return
+    (held.add if down else held.discard)(name)
+    if DEBUG: print('game', name, 'down' if down else 'up', flush=True)
+    if name.startswith('mouse'): do(f"mouse{'down' if down else 'up'} {name[5:]}\n")
+    elif name in ('wheelup', 'wheeldown'):
+        if down: do(f"click {4 if name == 'wheelup' else 5}\n")
+    else: do(f"key{'down' if down else 'up'} {name}\n")
+def game_mode(on):
+    global game
+    for n in list(held): act(n, False)
+    game = on; osd_set(f"Game mode: {GAME['name']}" if on else 'Desktop mode', -1); draw()
 
 def press(k):
     if DEBUG: print('press', k, flush=True)
@@ -77,6 +98,19 @@ try:
             wait, t, now = 0, get('I', 0)[0], time.time(); active = now
             if t == 0x100: raise SystemExit
             if t == 0x200: seen = None; info_at = 0; draw()  # exposed, or the volume bar came or went: redraw
+            if t in (0x603, 0x604, 0x602):  # DS buttons and D-pad: Select switches mode, in Game mode the profile takes over
+                b = get('B', 12)[0]
+                if t != 0x602 and b == 6:
+                    if t == 0x603: game_mode(not game)
+                    continue
+                if game:
+                    if t == 0x602:
+                        for bit, d in ((1, 'up'), (2, 'right'), (4, 'down'), (8, 'left')):
+                            nm = GAME['hat'].get(d)
+                            if nm and (get('B', 13)[0] & bit) != (hatnow & bit): act(nm, bool(get('B', 13)[0] & bit))
+                        hatnow = get('B', 13)[0]
+                    elif GAME['buttons'].get(str(b)): act(GAME['buttons'][str(b)], t == 0x603)
+                    continue
             if t == 0x600:
                 ax = get('B', 12)[0]
                 if ax < 2: stick[ax] = get('h', 16)[0]

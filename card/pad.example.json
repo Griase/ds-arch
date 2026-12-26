@@ -1,0 +1,8 @@
+{
+ "name": "Path of Exile",
+ "buttons": {
+  "0": "q", "1": "w", "2": "r", "3": "e", "4": "mouse1", "5": "mouse3",
+  "7": "Escape", "9": "5", "10": "shift", "11": "t"
+ },
+ "hat": {"up": "1", "right": "2", "down": "3", "left": "4"}
+}

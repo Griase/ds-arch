@@ -3,6 +3,7 @@ prog "Files" system-file-manager pcmanfm
 prog "Web" web-browser netsurf
 prog "App Store" system-software-install /usr/local/bin/dsapps
 prog "Claude" claude lxterminal -t Claude -e /usr/local/bin/claude-ds
+prog "Moonlight" moonlight moonlight
 prog "Text editor" accessories-text-editor mousepad
 prog "Images" image-x-generic viewnior
 prog "PDF" application-pdf evince
