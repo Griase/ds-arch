@@ -1,99 +1,332 @@
 {
-  "version": 1,
-  "apps": [
-    {
-      "id": "audacious",
-      "name": "Music player",
-      "cat": "Media",
-      "desc": "Plays music files (Audacious).",
-      "pkgs": [
-        "audacious"
-      ],
-      "launch": "audacious"
-    },
-    {
-      "id": "ytdlp",
-      "name": "YouTube downloader update",
-      "cat": "Media",
-      "desc": "Gets the newest yt-dlp from GitHub. Run it when YouTube stops working.",
-      "script": "store/scripts/ytdlp-update.sh",
-      "check": "test -e /root/yt-dlp"
-    },
-    {
-      "id": "abiword",
-      "name": "Word processor",
-      "cat": "Office",
-      "desc": "Write documents (AbiWord).",
-      "pkgs": [
-        "abiword"
-      ],
-      "launch": "abiword"
-    },
-    {
-      "id": "gnumeric",
-      "name": "Spreadsheet",
-      "cat": "Office",
-      "desc": "Spreadsheets (Gnumeric).",
-      "pkgs": [
-        "gnumeric"
-      ],
-      "launch": "gnumeric"
-    },
-    {
-      "id": "geany",
-      "name": "Code editor",
-      "cat": "Develop",
-      "desc": "Small editor for programming (Geany).",
-      "pkgs": [
-        "geany"
-      ],
-      "launch": "geany"
-    },
-    {
-      "id": "git",
-      "name": "Git",
-      "cat": "Develop",
-      "desc": "Download and manage code from GitHub.",
-      "pkgs": [
-        "git"
-      ]
-    },
-    {
-      "id": "gcc",
-      "name": "C compiler",
-      "cat": "Develop",
-      "desc": "gcc and make, for building programs.",
-      "pkgs": [
-        "gcc",
-        "make"
-      ]
-    },
-    {
-      "id": "vim",
-      "name": "Vim",
-      "cat": "Develop",
-      "desc": "Terminal text editor.",
-      "pkgs": [
-        "vim"
-      ]
-    },
-    {
-      "id": "fastfetch",
-      "name": "System info",
-      "cat": "System",
-      "desc": "Shows the system details in the terminal.",
-      "pkgs": [
-        "fastfetch"
-      ]
-    },
-    {
-      "id": "scrot",
-      "name": "Screenshot tool",
-      "cat": "System",
-      "desc": "Takes screenshots from the terminal: scrot file.png",
-      "pkgs": [
-        "scrot"
-      ]
-    }
-  ]
+ "version": 1,
+ "apps": [
+  {
+   "id": "transmission",
+   "name": "Torrent downloader",
+   "cat": "Internet",
+   "desc": "Download torrents (Transmission).",
+   "size": "1.3 MB",
+   "pkgs": [
+    "transmission-gtk"
+   ],
+   "launch": "transmission-gtk"
+  },
+  {
+   "id": "epiphany",
+   "name": "Full web browser",
+   "cat": "Internet",
+   "desc": "Opens sites that need JavaScript (Epiphany).",
+   "note": "slower and heavier than NetSurf",
+   "size": "3.6 MB",
+   "pkgs": [
+    "epiphany"
+   ],
+   "launch": "epiphany"
+  },
+  {
+   "id": "audacious",
+   "name": "Music player",
+   "cat": "Media",
+   "desc": "Plays music files (Audacious).",
+   "size": "0.6 MB",
+   "pkgs": [
+    "audacious"
+   ],
+   "launch": "audacious"
+  },
+  {
+   "id": "audacity",
+   "name": "Audio editor",
+   "cat": "Media",
+   "desc": "Record and edit sound (Audacity).",
+   "size": "11 MB",
+   "pkgs": [
+    "audacity"
+   ],
+   "launch": "audacity"
+  },
+  {
+   "id": "celluloid",
+   "name": "Video player",
+   "cat": "Media",
+   "desc": "A video player window for mpv (Celluloid).",
+   "size": "0.3 MB",
+   "pkgs": [
+    "celluloid"
+   ],
+   "launch": "celluloid"
+  },
+  {
+   "id": "pavucontrol",
+   "name": "Sound mixer",
+   "cat": "Media",
+   "desc": "Volume per app, outputs and inputs.",
+   "size": "0.2 MB",
+   "pkgs": [
+    "pavucontrol"
+   ],
+   "launch": "pavucontrol",
+   "icon": "multimedia-volume-control"
+  },
+  {
+   "id": "ytdlp",
+   "name": "YouTube downloader update",
+   "cat": "Media",
+   "desc": "Gets the newest yt-dlp from GitHub. Run it when YouTube stops working.",
+   "script": "store/scripts/ytdlp-update.sh",
+   "check": "test -e /root/yt-dlp",
+   "icon": "youtube"
+  },
+  {
+   "id": "mtpaint",
+   "name": "Paint",
+   "cat": "Graphics",
+   "desc": "Simple painting and pixel art (mtPaint).",
+   "size": "0.4 MB",
+   "pkgs": [
+    "mtpaint"
+   ],
+   "launch": "mtpaint"
+  },
+  {
+   "id": "gimp",
+   "name": "GIMP",
+   "cat": "Graphics",
+   "desc": "Full photo and image editor.",
+   "note": "heavy: slow to open",
+   "size": "24 MB",
+   "pkgs": [
+    "gimp"
+   ],
+   "launch": "gimp"
+  },
+  {
+   "id": "abiword",
+   "name": "Word processor",
+   "cat": "Office",
+   "desc": "Write documents (AbiWord).",
+   "size": "4.6 MB",
+   "pkgs": [
+    "abiword"
+   ],
+   "launch": "abiword",
+   "icon": "x-office-document"
+  },
+  {
+   "id": "gnumeric",
+   "name": "Spreadsheet",
+   "cat": "Office",
+   "desc": "Spreadsheets (Gnumeric).",
+   "size": "13 MB",
+   "pkgs": [
+    "gnumeric"
+   ],
+   "launch": "gnumeric",
+   "icon": "x-office-spreadsheet"
+  },
+  {
+   "id": "chess",
+   "name": "Chess",
+   "cat": "Games",
+   "desc": "Play chess against the computer (XBoard + GNU Chess).",
+   "size": "1.1 MB",
+   "pkgs": [
+    "xboard",
+    "gnuchess"
+   ],
+   "launch": "xboard -fcp gnuchess",
+   "icon": "gnome-chess"
+  },
+  {
+   "id": "pingus",
+   "name": "Pingus",
+   "cat": "Games",
+   "desc": "Lemmings-style puzzle game: guide the penguins.",
+   "size": "12 MB",
+   "pkgs": [
+    "pingus"
+   ],
+   "launch": "pingus"
+  },
+  {
+   "id": "geany",
+   "name": "Code editor",
+   "cat": "Develop",
+   "desc": "Small editor for programming (Geany).",
+   "size": "4.2 MB",
+   "pkgs": [
+    "geany"
+   ],
+   "launch": "geany"
+  },
+  {
+   "id": "git",
+   "name": "Git",
+   "cat": "Develop",
+   "desc": "Download and manage code from GitHub.",
+   "size": "5 MB",
+   "pkgs": [
+    "git"
+   ],
+   "cmd": "git clone https://github.com/user/repo",
+   "icon": "git"
+  },
+  {
+   "id": "gcc",
+   "name": "C compiler",
+   "cat": "Develop",
+   "desc": "gcc and make, for building programs.",
+   "size": "40 MB",
+   "pkgs": [
+    "gcc",
+    "make"
+   ],
+   "cmd": "gcc hello.c -o hello",
+   "icon": "applications-development"
+  },
+  {
+   "id": "vim",
+   "name": "Vim",
+   "cat": "Develop",
+   "desc": "Text editor for the terminal.",
+   "size": "1.6 MB",
+   "pkgs": [
+    "vim"
+   ],
+   "run": "vim"
+  },
+  {
+   "id": "tmux",
+   "name": "tmux",
+   "cat": "Develop",
+   "desc": "Several terminals in one window.",
+   "size": "0.5 MB",
+   "pkgs": [
+    "tmux"
+   ],
+   "run": "tmux",
+   "icon": "utilities-terminal"
+  },
+  {
+   "id": "fastfetch",
+   "name": "System info",
+   "cat": "System",
+   "desc": "Shows the system details in a terminal.",
+   "size": "0.5 MB",
+   "pkgs": [
+    "fastfetch"
+   ],
+   "run": "fastfetch",
+   "icon": "computer"
+  },
+  {
+   "id": "btop",
+   "name": "Resource monitor",
+   "cat": "System",
+   "desc": "Live CPU, memory and disk use (btop).",
+   "size": "0.5 MB",
+   "pkgs": [
+    "btop"
+   ],
+   "run": "btop",
+   "icon": "utilities-system-monitor"
+  },
+  {
+   "id": "taskmanager",
+   "name": "Task manager",
+   "cat": "System",
+   "desc": "Windows-style list of running programs.",
+   "size": "0.1 MB",
+   "pkgs": [
+    "xfce4-taskmanager"
+   ],
+   "launch": "xfce4-taskmanager",
+   "icon": "utilities-system-monitor"
+  },
+  {
+   "id": "ncdu",
+   "name": "Disk usage",
+   "cat": "System",
+   "desc": "Find out what is using the space on the card.",
+   "size": "0.2 MB",
+   "pkgs": [
+    "ncdu"
+   ],
+   "run": "ncdu /",
+   "icon": "drive-harddisk"
+  },
+  {
+   "id": "mc",
+   "name": "Midnight Commander",
+   "cat": "System",
+   "desc": "Two-panel file manager for the terminal.",
+   "size": "1.7 MB",
+   "pkgs": [
+    "mc"
+   ],
+   "run": "mc",
+   "icon": "system-file-manager"
+  },
+  {
+   "id": "appearance",
+   "name": "Appearance",
+   "cat": "System",
+   "desc": "Change the look of buttons and windows.",
+   "size": "0.1 MB",
+   "pkgs": [
+    "lxappearance"
+   ],
+   "launch": "lxappearance",
+   "icon": "preferences-desktop-theme"
+  },
+  {
+   "id": "scrot",
+   "name": "Screenshot tool",
+   "cat": "System",
+   "desc": "Takes screenshots from the terminal.",
+   "size": "0.1 MB",
+   "pkgs": [
+    "scrot"
+   ],
+   "cmd": "scrot shot.png",
+   "icon": "applets-screenshooter"
+  },
+  {
+   "id": "cmatrix",
+   "name": "Matrix rain",
+   "cat": "Fun",
+   "desc": "The falling green letters.",
+   "size": "30 KB",
+   "pkgs": [
+    "cmatrix"
+   ],
+   "run": "cmatrix",
+   "icon": "utilities-terminal"
+  },
+  {
+   "id": "cowsay",
+   "name": "Cowsay",
+   "cat": "Fun",
+   "desc": "A cow that says things.",
+   "size": "20 KB",
+   "pkgs": [
+    "cowsay"
+   ],
+   "run": "cowsay moo",
+   "icon": "utilities-terminal"
+  },
+  {
+   "id": "sl",
+   "name": "Steam locomotive",
+   "cat": "Fun",
+   "desc": "For when you type sl instead of ls.",
+   "size": "14 KB",
+   "pkgs": [
+    "sl"
+   ],
+   "run": "sl",
+   "icon": "utilities-terminal"
+  }
+ ]
 }

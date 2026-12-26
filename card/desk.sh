@@ -4,7 +4,8 @@
 B=$(cd "$(dirname "$0")" && pwd)
 export XDG_RUNTIME_DIR=/var/run WAYLAND_DISPLAY=wayland-0 SDL_VIDEODRIVER=wayland SDL_TOUCH_MOUSE_EVENTS=0
 exec >"$B/desk.log" 2>&1
-swapon "$B/swap" 2>/dev/null
+echo "desk.sh up=$(cut -d" " -f1 /proc/uptime)"
+swapon "$B/swap" 2>/dev/null &   # in the background: the desktop does not wait for it
 # Sound for desktop apps: the DS's own PulseAudio, reached from inside Arch through /proc/1/root
 SOUND=/tmp/pulse-socket; [ -S $SOUND ] || SOUND=$(find /run /tmp -maxdepth 3 -name native -type s | head -1)
 echo "sound: $SOUND"

@@ -104,7 +104,7 @@ def osd_draw(p, font, cw, ch):
 # Direct input: the power button (or Start+Select) always closes the app, and if the
 # compositor passes on no touches, read the touchscreen ourselves and feed them to SDL.
 import fcntl, glob, select, subprocess, threading, time
-OURS, sdl_seen = 0x4453, [0]
+OURS = 0x4453
 
 def osd_set(label, frac):
     osd[:] = [time.time(), label, max(0, min(1, frac))]; _push(0x200)
@@ -126,11 +126,17 @@ def brightness(step):  # both screens, 5 (very dim) to 255
             new = max(5, min(255, new)); open(f, 'w').write(str(new))
         except OSError as e: print('brightness:', e, flush=True)
     osd_set('Brightness', new / 255)
+DEBUG, dropped = os.path.exists(D + '/debug'), [0]  # touch the file "debug" next to ds.py to log presses and dropped touches
 @C.CFUNCTYPE(C.c_int, P, P)
-def _watch(_, e):
-    if C.cast(e, C.POINTER(C.c_uint32))[0] in (0x700, 0x701, 0x702) and C.cast(e + 8, C.POINTER(C.c_int64))[0] != OURS: sdl_seen[0] = time.time()
+def _only_ours(_, e):
+    # Touches come from our own reader of the touchscreen below. The DS's compositor (weston) sends a second copy
+    # of every touch to SDL; letting both through made every key arrive twice, so its copy is dropped here.
+    if C.cast(e, C.POINTER(C.c_uint32))[0] in (0x700, 0x701, 0x702) and C.cast(e + 8, C.POINTER(C.c_int64))[0] != OURS:
+        dropped[0] += 1
+        if DEBUG and dropped[0] % 10 == 1: print('dropped weston touches:', dropped[0], flush=True)
+        return 0
     return 1
-S.SDL_AddEventWatch(_watch, None)
+S.SDL_SetEventFilter(_only_ours, None)
 def _push(kind, who=0, *xy):
     S.SDL_PushEvent(C.create_string_buffer(struct.pack('IIqqffffI', kind, 0, OURS, who, *(xy or (0, 0, 0, 0)), 0), 64))
 def _absinfo(f, code):
@@ -146,7 +152,7 @@ def _input():
             if x1 > x0 and y1 > y0: files[f], rng = True, (x0, x1 - x0, y0, y1 - y0); print('touchscreen', n, rng, flush=True)
         except OSError:
             if 'DS_INPUT' in os.environ: files[f], rng = True, (0, 1024, 0, 768)
-    raw, keys, slots, slot, frame, cur, old = None, set(), {}, 0, [], {}, {}
+    keys, slots, slot, frame, cur, old = set(), {}, 0, [], {}, {}
     while True:
         for f in select.select(list(files), [], [])[0]:
             try: data = f.read(24 * 64)
@@ -170,12 +176,9 @@ def _input():
                     if frame: slots = {p.setdefault(0x39, n): p for n, p in enumerate(frame) if 0x35 in p}; frame = []; slot = 0
                     new = {k: ((p[0x35] - rng[0]) / rng[1], (p[0x36] - rng[2]) / rng[3]) for k, p in slots.items() if {0x35, 0x36, 0x39} <= p.keys()}
                     cur.clear()
-                    if raw is None and new:
-                        start = time.time() - .3; time.sleep(.15); raw = sdl_seen[0] < start; print('touch:', 'direct' if raw else 'normal', flush=True)
-                    if raw:
-                        for k in old.keys() - new.keys(): _push(0x701, k, *old[k], 0, 0)
-                        for k, (x, y) in new.items():
-                            if k not in old: _push(0x700, k, x, y, 0, 0)
-                            elif old[k] != (x, y): _push(0x702, k, x, y, x - old[k][0], y - old[k][1])
+                    for k in old.keys() - new.keys(): _push(0x701, k, *old[k], 0, 0)
+                    for k, (x, y) in new.items():
+                        if k not in old: _push(0x700, k, x, y, 0, 0)
+                        elif old[k] != (x, y): _push(0x702, k, x, y, x - old[k][0], y - old[k][1])
                     old = new
 threading.Thread(target=_input, daemon=True).start()

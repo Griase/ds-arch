@@ -12,7 +12,7 @@ AUTOSTART=/mnt/mod/ctrl/autostart; LINE='[ -x /mnt/mod/ctrl/archdesk.sh ] && /mn
 case "$1" in
 noboot)
   [ -f $AUTOSTART.orig ] && cp $AUTOSTART.orig $AUTOSTART && echo "autostart restored"
-  rm -f /mnt/mod/ctrl/archdesk.sh; echo "The DS starts its own menu again."; exit 0 ;;
+  rm -f /mnt/mod/ctrl/archdesk.sh /etc/init.d/S55arch; echo "The DS starts its own menu again."; exit 0 ;;
 esac
 
 BAK=$B/backup/install-$(date +%Y%m%d-%H%M%S); mkdir -p $BAK
@@ -30,6 +30,7 @@ echo "Files installed. Old ones are in $BAK"
 if [ "$1" = boot ]; then
   [ -f $AUTOSTART.orig ] || cp -p $AUTOSTART $AUTOSTART.orig          # saved once, never overwritten
   cp $H/system/archdesk.sh /mnt/mod/ctrl/archdesk.sh; chmod 755 /mnt/mod/ctrl/archdesk.sh
+  cp $H/system/S55arch /etc/init.d/S55arch; chmod 755 /etc/init.d/S55arch      # new file: nothing of the DS is replaced
   grep -qF "$LINE" $AUTOSTART || sed -i "\$ s|^exit 0\$|$LINE\nexit 0|" $AUTOSTART
   grep -qF "$LINE" $AUTOSTART && echo "Boot hook installed: the DS now starts the desktop first. Skip it once by putting a file named NO_DESK on the SD card." || echo "Could not add the boot line"
 fi

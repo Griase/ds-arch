@@ -1,0 +1,15 @@
+#!/bin/sh
+# Starts the Arch desktop early in boot, as soon as the DS's screen (weston) and sound are up, so it is
+# on screen several seconds sooner. The DS menu is held back by /mnt/mod/ctrl/archdesk.sh until the desktop closes.
+# Installed as /etc/init.d/S55arch by "sh install.sh boot", removed by "sh install.sh noboot". Returns at once.
+[ "$1" = start ] || exit 0
+(
+  touch /tmp/desk.early
+  mkdir -p /tmp/card
+  grep -q " /tmp/card " /proc/mounts || mount -L arch /tmp/card || mount /dev/mmcblk2p2 /tmp/card || { rm -f /tmp/desk.early; exit 0; }
+  [ -f /tmp/card/run.sh ] || { rm -f /tmp/desk.early; exit 0; }
+  i=0; while [ ! -S /var/run/wayland-0 ] && [ $i -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
+  sh /tmp/card/run.sh desk
+  rm -f /tmp/desk.early
+) </dev/null >/dev/null 2>&1 &
+exit 0

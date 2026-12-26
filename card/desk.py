@@ -2,6 +2,8 @@
 # Two-screen desktop: Arch's desktop on the top screen, trackpad and touch keyboard on the bottom.
 import mmap, subprocess, time, zlib
 from ds import *
+def mark(what): print(f"{what} up={open('/proc/uptime').read().split()[0]}", flush=True)  # boot timing, read it in desk.log
+mark('desk.py')
 
 PAD, ROWS = 300, ['Click Right Menu A- A+ Vol- Vol+ Bri- Bri+ Quit', 'Esc ` 1 2 3 4 5 6 7 8 9 0 - =', 'Tab q w e r t y u i o p [ ] \\',
                   "Ctrl a s d f g h j k l ; ' Enter", 'Shift z x c v b n m , . / Bksp', 'Alt Space ← ↓ ↑ → PgUp PgDn']
@@ -20,9 +22,9 @@ size, off = (head[4], head[5]), head[0] + head[19] * 12
 view = memoryview(mm)[off:]
 do = subprocess.Popen(sys.argv[2:], stdin=subprocess.PIPE, text=True, bufsize=1).stdin.write  # xdotool
 
-top, bot = Panel(0, 'DSI-1', size), Panel(1, 'DSI-2')
+top, bot = Panel(0, 'DSI-1', size), Panel(1, 'DSI-2'); mark('windows')
 S.SDL_SetTextureScaleMode(top.t, 1); top.px = C.byref(C.c_char.from_buffer(mm, off))
-to_front(top, bot)
+to_front(top, bot); mark('in front')
 kb = Keyboard(bot, ROWS, WIDE, PAD); mods = kb.mods
 def sh(*a):
     try: return subprocess.run(a, capture_output=True, text=True, timeout=3).stdout.strip()
@@ -43,6 +45,7 @@ def draw():
     kb.draw(fingers.values())
 
 def press(k):
+    if DEBUG: print('press', k, flush=True)
     if k == 'Quit': raise SystemExit
     if k in ('Vol-', 'Vol+'): volume(5 if k == 'Vol+' else -5); return
     if k in ('Bri-', 'Bri+'): brightness(1 if k == 'Bri+' else -1); return
@@ -55,7 +58,8 @@ if S.SDL_NumJoysticks() > 0: S.SDL_JoystickOpen(0)
 HAT, PADKEY = {1: '↑', 2: '→', 4: '↓', 8: '←'}, {0: 'Click', 1: 'Right'}
 ev, get = C.create_string_buffer(64), lambda f, o: struct.unpack_from(f, ev, o)
 fingers, pads, scroll, again, seen, active = {}, {}, 0, 0, None, 0  # finger -> key, finger -> [time, distance]
-draw()
+draw(); mark('first draw')
+frst = 0
 try:
     while True:
         now = time.time(); wait = 30 if now - active < 2 else 120  # slow down when nothing moves
@@ -89,6 +93,8 @@ try:
                 if k in SEND and k != 'Menu': press(k)
             again = now + .05
         if time.time() - info_at > 10 and not fingers: draw()  # keep the clock and battery fresh
-        if (sum_ := zlib.adler32(view)) != seen: seen = sum_; active = now; top.show()
+        if (sum_ := zlib.adler32(view)) != seen:
+            seen = sum_; active = now; top.show()
+            if frst < 6: frst += 1; mark(f'picture {frst}')
 except BrokenPipeError: pass  # desktop closed
 finally: S.SDL_Quit()

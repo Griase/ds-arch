@@ -4,7 +4,7 @@
 import io, json, os, shutil, ssl, subprocess, sys, tarfile, tempfile, threading, time, urllib.request
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk
 
 REPO, BRANCH = 'Griase/ds-arch', 'main'   # where the catalog and updates come from; override in /root/.config/dsapps.json
 CFG, SAVED = '/root/.config/dsapps.json', '/root/.config/dsapps-catalog.json'
@@ -22,12 +22,14 @@ def installed_pkgs(): return set(subprocess.run(['pacman', '-Qq'], capture_outpu
 
 def load_catalog(online=True):
     where = 'bundled list'
+    offline = bool(os.environ.get('DSAPPS_OFFLINE'))   # for testing: use the list that is installed on the DS
+    online = online and not offline
     if online:
         try:
             data = get(RAW + 'store/catalog.json'); json.loads(data)
             os.makedirs(os.path.dirname(SAVED), exist_ok=True); open(SAVED, 'wb').write(data); return json.loads(data), 'GitHub ' + REPO
         except Exception as e: where = f'saved list ({type(e).__name__})'
-    for p in (SAVED, SHARE):
+    for p in ((SHARE,) if offline else (SAVED, SHARE)):
         try: return json.load(open(p)), where
         except (OSError, ValueError): pass
     return {'apps': []}, 'no list'
@@ -65,55 +67,149 @@ def update_software():
     shutil.rmtree(tmp, ignore_errors=True)
     print(f'Updated {n} files. The old ones are in backup/update-{stamp} on the card. Quit and open the desktop again to use them.', flush=True)
 
+CSS = b"""
+window, dialog { background-color: #16181f; }
+label { color: #c8cbd6; }
+.title { font-size: 22px; font-weight: bold; color: #ffffff; }
+.sub, .meta { color: #6d7388; font-size: 11px; }
+.ok { color: #7fc77f; font-size: 11px; font-weight: bold; }
+.cat { font-weight: bold; font-size: 12px; color: #8ea6e8; padding: 12px 4px 2px 4px; }
+.card { background-color: #21242e; border-radius: 6px; }
+.name { font-size: 15px; font-weight: bold; color: #ffffff; }
+.desc { color: #a3a8ba; }
+button { background-image: none; box-shadow: none; text-shadow: none; border: none; border-radius: 6px; min-height: 40px; padding: 2px 14px;
+         background-color: #323646; color: #e4e6ee; }
+button:hover { background-color: #3b4054; }
+button.chip { min-height: 34px; padding: 0 12px; background-color: #21242e; color: #a3a8ba; }
+button.chip.on { background-color: #5b7fd6; color: #ffffff; font-weight: bold; }
+button.install { background-color: #5b7fd6; color: #ffffff; font-weight: bold; min-width: 112px; }
+button.install:hover { background-color: #6c8ce0; }
+button.remove { background-color: #3a2a30; color: #f08a8a; }
+button.scroll { min-width: 52px; font-size: 18px; padding: 0; }
+entry { background-image: none; background-color: #21242e; color: #ffffff; border: none; border-radius: 6px; min-height: 36px; box-shadow: none; }
+progressbar trough { background-color: #21242e; min-height: 10px; border-radius: 5px; }
+progressbar progress { background-image: none; background-color: #5b7fd6; min-height: 10px; border-radius: 5px; }
+textview, textview text { background-color: #101218; color: #b4b9c9; }
+"""
+ORDER = ['Internet', 'Media', 'Graphics', 'Office', 'Games', 'Develop', 'System', 'Fun']
+CAT_ICON = {'Internet': 'applications-internet', 'Media': 'applications-multimedia', 'Graphics': 'applications-graphics', 'Office': 'applications-office',
+            'Games': 'applications-games', 'Develop': 'applications-development', 'System': 'applications-system', 'Fun': 'applications-games'}
+
+def icon_for(a):
+    theme = Gtk.IconTheme.get_default()
+    for n in (a.get('icon'), a['id'], *(a.get('pkgs') or [])[:1], CAT_ICON.get(a.get('cat')), 'application-x-executable'):
+        if n and theme.has_icon(n): return n
+    return 'application-x-executable'
+
+def label(text, cls, **kw):
+    l = Gtk.Label(label=text, xalign=0, **kw); l.get_style_context().add_class(cls); return l
+def button(text, cls, fn):
+    b = Gtk.Button(label=text); b.get_style_context().add_class(cls); b.connect('clicked', fn); return b
+
 class Store(Gtk.Window):
     def __init__(self):
-        super().__init__(title='App Store'); self.maximize(); self.have = set(); self.rows = []
-        css = Gtk.CssProvider(); css.load_from_data(b'button { min-height: 44px; min-width: 120px; padding: 4px 12px; } .cat { font-weight: bold; color: #7aa2f7; padding: 14px 6px 4px 6px; } .dim { color: #888; }')
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); box.set_border_width(8); self.add(box)
-        top = Gtk.Box(spacing=8); box.pack_start(top, False, False, 0)
-        self.src = Gtk.Label(xalign=0); self.src.get_style_context().add_class('dim'); top.pack_start(self.src, True, True, 0)
-        for text, fn in (('Refresh', lambda *_: self.refresh()), ('Update DS software', lambda *_: self.run('Updating DS software', None, update_software))):
-            b = Gtk.Button(label=text); b.connect('clicked', fn); top.pack_start(b, False, False, 0)
-        sc = Gtk.ScrolledWindow(); sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.ALWAYS); box.pack_start(sc, True, True, 0)
-        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4); sc.add(self.list)
+        super().__init__(title='App Store'); self.set_decorated(False); self.set_default_size(800, 562); self.move(0, 0)
+        self.cat, self.query, self.apps, self.state, self.source = 'All', '', [], {}, ''
+        css = Gtk.CssProvider(); css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); root.set_border_width(10); self.add(root)
+        head = Gtk.Box(spacing=8); root.pack_start(head, False, False, 0)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); head.pack_start(t, True, True, 0)
+        t.pack_start(label('App Store', 'title'), False, False, 0); self.src = label('', 'sub'); t.pack_start(self.src, False, False, 0)
+        self.search = Gtk.SearchEntry(placeholder_text='Search apps'); self.search.set_size_request(230, -1); self.search.connect('search-changed', self.on_search)
+        head.pack_start(self.search, False, False, 0)
+        head.pack_start(button('Refresh', 'neutral', lambda *_: self.refresh()), False, False, 0)
+        head.pack_start(button('Update DS', 'neutral', lambda *_: self.run('Updating the DS software', None, update_software)), False, False, 0)
+        head.pack_start(button('\u2715', 'remove', lambda *_: Gtk.main_quit()), False, False, 0)
+        self.chips = Gtk.Box(spacing=6); root.pack_start(self.chips, False, False, 0)
+        mid = Gtk.Box(spacing=8); root.pack_start(mid, True, True, 0)
+        self.sc = Gtk.ScrolledWindow(); self.sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC); mid.pack_start(self.sc, True, True, 0)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); self.sc.add(self.list)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); mid.pack_start(side, False, False, 0)
+        side.pack_start(button('\u25b2', 'scroll', lambda *_: self.page(-1)), True, True, 0)
+        side.pack_start(button('\u25bc', 'scroll', lambda *_: self.page(1)), True, True, 0)
         self.show_all(); self.refresh()
+
+    def page(self, d):  # the touchscreen cannot drag-scroll, so these move one screenful
+        a = self.sc.get_vadjustment(); a.set_value(max(0, min(a.get_upper() - a.get_page_size(), a.get_value() + d * a.get_page_size() * .85)))
+    def on_search(self, e):
+        self.query = e.get_text().strip().lower()
+        if self.query and self.cat != 'All': self.cat = 'All'; self.build_chips()   # a search looks in every category
+        self.build()
+    def pick(self, c): self.cat = c; self.build_chips(); self.build()
 
     def refresh(self):
         self.src.set_text('Loading the app list...')
         def work():
             cat, where = load_catalog(); have = installed_pkgs()
             state = {a['id']: is_installed(a, have) for a in cat['apps']}
-            GLib.idle_add(self.build, cat, where, state)
+            GLib.idle_add(self.loaded, cat['apps'], where, state)
         threading.Thread(target=work, daemon=True).start()
+    def loaded(self, apps, where, state):
+        self.apps, self.state, self.source = apps, state, where
+        n = sum(state.values()); self.src.set_text(f'{len(apps)} apps from {where}  \u00b7  {n} installed')
+        self.build_chips(); self.build()
 
-    def build(self, cat, where, state):
+    def build_chips(self):
+        for c in self.chips.get_children(): c.destroy()
+        cats = [c for c in ORDER if any(a.get('cat') == c for a in self.apps)] + sorted({a.get('cat') for a in self.apps if a.get('cat') and a.get('cat') not in ORDER})
+        for c in ['All'] + cats:
+            b = button(c, 'chip', lambda _, c=c: self.pick(c))
+            if c == self.cat: b.get_style_context().add_class('on')
+            self.chips.pack_start(b, False, False, 0)
+        self.chips.show_all()
+
+    def build(self):
+        adj = self.sc.get_vadjustment(); keep = adj.get_value()
         for c in self.list.get_children(): c.destroy()
-        self.src.set_text('App list from ' + where); last = None
-        for a in sorted(cat['apps'], key=lambda a: (a.get('cat', ''), a['name'])):
-            if a.get('cat') != last:
-                last = a.get('cat'); l = Gtk.Label(label=last or 'Other', xalign=0); l.get_style_context().add_class('cat'); self.list.pack_start(l, False, False, 0)
-            row = Gtk.Box(spacing=10); row.set_border_width(4)
-            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); row.pack_start(text, True, True, 0)
-            n = Gtk.Label(xalign=0); n.set_markup(f'<b>{GLib.markup_escape_text(a["name"])}</b>'); text.pack_start(n, False, False, 0)
-            d = Gtk.Label(label=a.get('desc', ''), xalign=0, wrap=True); d.get_style_context().add_class('dim'); text.pack_start(d, False, False, 0)
-            if state[a['id']]:
-                if a.get('launch'):
-                    b = Gtk.Button(label='Open'); b.connect('clicked', lambda _, a=a: subprocess.Popen(a['launch'], shell=True, start_new_session=True)); row.pack_start(b, False, False, 0)
-                if remove_cmd(a):
-                    b = Gtk.Button(label='Remove'); b.connect('clicked', lambda _, a=a: self.run('Removing ' + a['name'], remove_cmd(a))); row.pack_start(b, False, False, 0)
-            else:
-                b = Gtk.Button(label='Install'); b.connect('clicked', lambda _, a=a: self.run('Installing ' + a['name'], install_cmd(a))); row.pack_start(b, False, False, 0)
-            self.list.pack_start(row, False, False, 0); self.list.pack_start(Gtk.Separator(), False, False, 0)
-        self.list.show_all()
+        shown, last = 0, None
+        key = lambda a: (ORDER.index(a['cat']) if a.get('cat') in ORDER else 99, a['name'].lower())
+        for a in sorted(self.apps, key=key):
+            if not self.query and self.cat != 'All' and a.get('cat') != self.cat: continue   # a search looks in every category
+            if self.query and self.query not in (a['name'] + ' ' + a.get('desc', '') + ' ' + a['id']).lower(): continue
+            if (self.cat == 'All' or self.query) and a.get('cat') != last:
+                last = a.get('cat'); self.list.pack_start(label(last or 'Other', 'cat'), False, False, 0)
+            self.list.pack_start(self.card(a), False, False, 0); shown += 1
+        if not shown: self.list.pack_start(label('Nothing found.', 'desc'), False, False, 12)
+        self.list.show_all(); GLib.idle_add(lambda: adj.set_value(keep) and False)
+
+    def card(self, a):
+        have = self.state.get(a['id'], False)
+        card = Gtk.Box(spacing=12); card.get_style_context().add_class('card'); card.set_border_width(0)
+        inner = Gtk.Box(spacing=12); inner.set_border_width(10); card.pack_start(inner, True, True, 0)
+        img = Gtk.Image.new_from_icon_name(icon_for(a), Gtk.IconSize.DIALOG); img.set_pixel_size(48); inner.pack_start(img, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2); inner.pack_start(text, True, True, 0)
+        top = Gtk.Box(spacing=8); text.pack_start(top, False, False, 0)
+        top.pack_start(label(a['name'], 'name'), False, False, 0)
+        if have: top.pack_start(label('\u2713 Installed', 'ok'), False, False, 0)
+        desc = a.get('desc', '')
+        if have and not (a.get('launch') or a.get('run') or a.get('script')):
+            desc += '  Open a Terminal and type: ' + a.get('cmd', (a.get('pkgs') or [a['id']])[0])
+        d = label(desc, 'desc', wrap=True); d.set_max_width_chars(48); text.pack_start(d, False, False, 0)
+        meta = '  \u00b7  '.join(x for x in (a.get('size'), a.get('note')) if x)
+        if meta: text.pack_start(label(meta, 'meta'), False, False, 0)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); inner.pack_start(box, False, False, 0)
+        if have:
+            if a.get('launch'): box.pack_start(button('Open', 'neutral', lambda _, a=a: subprocess.Popen(a['launch'], shell=True, start_new_session=True)), False, False, 0)
+            elif a.get('run'): box.pack_start(button('Run', 'neutral', lambda _, a=a: subprocess.Popen(['lxterminal', '-e', 'sh', '-c', a['run'] + '; echo; printf "Press Enter to close "; read x'], start_new_session=True)), False, False, 0)
+            elif a.get('script'): box.pack_start(button('Update', 'neutral', lambda _, a=a: self.run('Updating ' + a['name'], install_cmd(a))), False, False, 0)
+            if remove_cmd(a): box.pack_start(button('Remove', 'remove', lambda _, a=a: self.run('Removing ' + a['name'], remove_cmd(a))), False, False, 0)
+        else:
+            box.pack_start(button('Install', 'install', lambda _, a=a: self.run('Installing ' + a['name'], install_cmd(a))), False, False, 0)
+        return card
 
     def run(self, title, cmd, fn=None):
-        dlg = Gtk.Dialog(title=title, transient_for=self, modal=True); dlg.set_default_size(700, 420)
-        view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR); sc = Gtk.ScrolledWindow(); sc.add(view)
-        dlg.get_content_area().pack_start(sc, True, True, 0); close = dlg.add_button('Working...', Gtk.ResponseType.CLOSE); close.set_sensitive(False); dlg.show_all()
-        buf = view.get_buffer()
-        def add(s):
-            buf.insert(buf.get_end_iter(), s); view.scroll_to_mark(buf.create_mark(None, buf.get_end_iter(), False), 0, False, 0, 0)
+        dlg = Gtk.Dialog(title=title, transient_for=self, modal=True); dlg.set_default_size(720, 440); box = dlg.get_content_area(); box.set_spacing(8); box.set_border_width(12)
+        head = label(title + '...', 'name'); box.pack_start(head, False, False, 0)
+        bar = Gtk.ProgressBar(); box.pack_start(bar, False, False, 0)
+        view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR); sc = Gtk.ScrolledWindow(); sc.add(view); box.pack_start(sc, True, True, 0)
+        close = dlg.add_button('Working...', Gtk.ResponseType.CLOSE); close.set_sensitive(False); dlg.show_all()
+        buf, busy = view.get_buffer(), [True]
+        def pulse():
+            if busy[0]: bar.pulse()
+            return busy[0]
+        GLib.timeout_add(90, pulse)
+        def add(s): buf.insert(buf.get_end_iter(), s); view.scroll_to_mark(buf.create_mark(None, buf.get_end_iter(), False), 0, False, 0, 0)
         def work():
             code = 0
             if fn:
@@ -130,8 +226,10 @@ class Store(Gtk.Window):
                 code = p.wait()
             GLib.idle_add(done, code)
         def done(code):
-            add('\nDone.\n' if code == 0 else f'\nFailed (code {code}). Check the Wi-Fi and try again.\n')
-            close.set_label('Close'); close.set_sensitive(True); dlg.connect('response', lambda *_: (dlg.destroy(), self.refresh()))
+            busy[0] = False; bar.set_fraction(1.0 if code == 0 else 0.0)
+            head.set_text(title + (' \u2014 done' if code == 0 else ' \u2014 failed. Check the Wi-Fi and try again'))
+            close.set_label('Close'); close.set_sensitive(True); close.get_style_context().add_class('install')
+            dlg.connect('response', lambda *_: (dlg.destroy(), self.refresh()))
         threading.Thread(target=work, daemon=True).start(); dlg.show()
 
 if __name__ == '__main__':

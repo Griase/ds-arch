@@ -14,7 +14,7 @@ Made and tested on the RG DS Plus (stock Buildroot Linux 6.1 aarch64, Weston, 1 
 | `chroot/` | inside the Arch folder | IceWM menu and theme, Wi-Fi / power helpers, NetSurf set to DuckDuckGo |
 | `store/` | inside Arch (`dsapps`) | **App Store** and its `catalog.json` |
 | `apps/` | `/mnt/sdcard/Roms/APPS` | the buttons in the DS menu's Apps list |
-| `system/` | `/mnt/mod/ctrl` | the boot hook |
+| `system/` | `/mnt/mod/ctrl`, `/etc/init.d` | the boot hook and early start |
 
 ## Install
 
@@ -28,8 +28,10 @@ Made and tested on the RG DS Plus (stock Buildroot Linux 6.1 aarch64, Weston, 1 
    sh install.sh boot      # optional: start the desktop at power-on
    sh install.sh noboot    # undo the boot hook
    ```
-   The boot hook adds one line to `/mnt/mod/ctrl/autostart` (the DS runs it before its menu). The original is saved
+   The boot hook adds one line to `/mnt/mod/ctrl/autostart` (the DS runs it before its menu) and a new file `/etc/init.d/S55arch`
+   that starts the desktop a few seconds earlier, as soon as the screen and sound are up. The original is saved
    as `autostart.orig`. If the desktop fails or you create a file called `NO_DESK` on the SD card, the DS menu starts as normal.
+   Timings of each boot step are in `desk.log` on the card (lines ending in `up=<seconds>`).
 
 ## Controls
 
