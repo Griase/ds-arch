@@ -78,3 +78,7 @@ MIT, see `LICENSE`. Not affiliated with Anbernic. Use at your own risk: this rep
 ## Wallpapers
 
 Menu > Wallpaper opens a picker with six flat wallpapers. To add your own, put png or jpg pictures (800x600 fits best) in the `Wallpapers` folder on the SD card, which you can open on a PC. `tools/make_wallpapers.py` draws the built-in ones.
+
+## Send files (no FTP program needed)
+
+Menu > Send files shows a web address and a 4-digit PIN. Open the address in any browser on the same Wi-Fi (PC, Mac, phone), type the PIN and drop your files on the page. Pictures go to the wallpaper folder, anything else to `Received`. The wallpaper picker has a "Send from PC" button that does the same. Sharing only runs while that window is open; wrong PINs lock it for a minute. Files are read at `/root/Wallpapers` and `/root/Received` inside the Arch system. To copy files *off* the DS, `scp` over SSH still works.

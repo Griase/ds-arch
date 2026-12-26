@@ -12,6 +12,7 @@ prog "Archives" package-x-generic xarchiver
 prog "Task manager" utilities-system-monitor lxterminal -e htop
 prog "Wi-Fi" network-wireless lxterminal -e /usr/local/bin/wifi
 prog "Wallpaper" preferences-desktop-wallpaper /usr/local/bin/dswall
+prog "Send files" network-transmit /usr/local/bin/dsshare
 separator
 menu "Power" system-shutdown {
   prog "Back to DS menu" go-previous /usr/local/bin/dsmenu

@@ -40,7 +40,7 @@ label { font-size: 14px; }
 class Picker(Gtk.Window):
     def __init__(self):
         super().__init__(title='Wallpaper')
-        self.set_default_size(800, 562)
+        self.set_default_size(800, 520)
         self.move(0, 0)
         css = Gtk.CssProvider()
         css.load_from_data(CSS)
@@ -52,7 +52,7 @@ class Picker(Gtk.Window):
         self.title = Gtk.Label(label='Tap a picture to use it as the wallpaper')
         self.title.set_xalign(0)
         top.pack_start(self.title, True, True, 0)
-        for text, fn in (('Close', lambda *_: Gtk.main_quit()), ('Random', self.random)):
+        for text, fn in (('Close', lambda *_: Gtk.main_quit()), ('Random', self.random), ('Send from PC', self.send)):
             b = Gtk.Button(label=text)
             b.connect('clicked', fn)
             top.pack_end(b, False, False, 0)
@@ -69,8 +69,20 @@ class Picker(Gtk.Window):
         self.fb.set_activate_on_single_click(True)
         self.fb.connect('child-activated', lambda fb, child: self.use(child))
         sw.add(self.fb)
+        self.kids, self.sig = [], None
+        self.fill()
+        self.connect('destroy', Gtk.main_quit)
+        self.connect('focus-in-event', lambda *_: self.fill())    # pictures sent from the PC show up when you come back
+        self.show_all()
+        if self.kids: self.kids[0].grab_focus()
+
+    def fill(self):
+        pics = pictures()
+        if pics == self.sig: return
+        self.sig = pics
+        for k in self.kids: self.fb.remove(k)
         self.kids = []
-        for p in pictures():
+        for p in pics:
             try: pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(p, 168, 126, True)
             except GLib.Error: continue
             item = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -80,12 +92,13 @@ class Picker(Gtk.Window):
             child.add(item)
             child.path = p
             self.fb.add(child)
+            child.show_all()
             self.kids.append(child)
-        if not self.kids:
-            self.title.set_text('No pictures found. Put some in the Wallpapers folder on the SD card.')
-        self.connect('destroy', Gtk.main_quit)
-        self.show_all()
-        if self.kids: self.kids[0].grab_focus()
+        self.title.set_text('Tap a picture to use it as the wallpaper' if self.kids else
+                            'No pictures yet. Tap "Send from PC" to add some.')
+
+    def send(self, *_):
+        subprocess.Popen(['dsshare', '--dest', 'wallpapers'])
 
     def use(self, child):
         apply(child.path)
