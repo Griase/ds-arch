@@ -1,2 +1,4 @@
 GTK_THEME=Adwaita:dark
 NO_AT_BRIDGE=1
+LANG=C.UTF-8
+LC_ALL=C.UTF-8

@@ -2,6 +2,19 @@
  "version": 1,
  "apps": [
   {
+   "id": "claude",
+   "name": "Claude Code",
+   "cat": "Develop",
+   "desc": "Claude in a terminal: chat, write and fix code. Needs a Claude account.",
+   "note": "uses 150-400 MB RAM, close other apps first; sign in with the code from your phone or PC",
+   "size": "343 MB",
+   "script": "store/scripts/claude-install.sh",
+   "check": "test -x /usr/local/bin/claude",
+   "launch": "lxterminal -t Claude -e /usr/local/bin/claude-ds",
+   "remove": "rm -f /usr/local/bin/claude",
+   "icon": "claude"
+  },
+  {
    "id": "transmission",
    "name": "Torrent downloader",
    "cat": "Internet",

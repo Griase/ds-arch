@@ -89,6 +89,10 @@ button.scroll { min-width: 52px; font-size: 18px; padding: 0; }
 entry { background-image: none; background-color: #21242e; color: #ffffff; border: none; border-radius: 6px; min-height: 36px; box-shadow: none; }
 progressbar trough { background-color: #21242e; min-height: 10px; border-radius: 5px; }
 progressbar progress { background-image: none; background-color: #5b7fd6; min-height: 10px; border-radius: 5px; }
+*:focus { outline-style: none; }
+button:focus { outline: 3px solid #ffc857; outline-offset: -3px; }
+button.install:focus, button.chip.on:focus { outline-color: #ffffff; }
+entry:focus { box-shadow: inset 0 0 0 2px #ffc857; }
 textview, textview text { background-color: #101218; color: #b4b9c9; }
 """
 ORDER = ['Internet', 'Media', 'Graphics', 'Office', 'Games', 'Develop', 'System', 'Fun']
@@ -126,12 +130,20 @@ class Store(Gtk.Window):
         self.sc = Gtk.ScrolledWindow(); self.sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC); mid.pack_start(self.sc, True, True, 0)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); self.sc.add(self.list)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); mid.pack_start(side, False, False, 0)
-        side.pack_start(button('\u25b2', 'scroll', lambda *_: self.page(-1)), True, True, 0)
-        side.pack_start(button('\u25bc', 'scroll', lambda *_: self.page(1)), True, True, 0)
+        for glyph, d in (('\u25b2', -1), ('\u25bc', 1)):
+            b = button(glyph, 'scroll', lambda _, d=d: self.page(d)); b.set_can_focus(False); side.pack_start(b, True, True, 0)
         self.show_all(); self.refresh()
 
     def page(self, d):  # the touchscreen cannot drag-scroll, so these move one screenful
         a = self.sc.get_vadjustment(); a.set_value(max(0, min(a.get_upper() - a.get_page_size(), a.get_value() + d * a.get_page_size() * .85)))
+    def focus_first(self):  # keyboard / d-pad focus starts on the first app's button, not on the page buttons
+        def find(w):
+            if isinstance(w, Gtk.Button) and w.get_sensitive() and w.get_can_focus(): return w
+            for c in (w.get_children() if isinstance(w, Gtk.Container) else []):
+                r = find(c)
+                if r: return r
+        b = find(self.list)
+        if b: b.grab_focus()
     def on_search(self, e):
         self.query = e.get_text().strip().lower()
         if self.query and self.cat != 'All': self.cat = 'All'; self.build_chips()   # a search looks in every category
@@ -148,7 +160,7 @@ class Store(Gtk.Window):
     def loaded(self, apps, where, state):
         self.apps, self.state, self.source = apps, state, where
         n = sum(state.values()); self.src.set_text(f'{len(apps)} apps from {where}  \u00b7  {n} installed')
-        self.build_chips(); self.build()
+        self.build_chips(); self.build(); self.focus_first()
 
     def build_chips(self):
         for c in self.chips.get_children(): c.destroy()
@@ -173,6 +185,7 @@ class Store(Gtk.Window):
         if not shown: self.list.pack_start(label('Nothing found.', 'desc'), False, False, 12)
         self.list.show_all(); GLib.idle_add(lambda: adj.set_value(keep) and False)
 
+
     def card(self, a):
         have = self.state.get(a['id'], False)
         card = Gtk.Box(spacing=12); card.get_style_context().add_class('card'); card.set_border_width(0)
@@ -192,7 +205,7 @@ class Store(Gtk.Window):
         if have:
             if a.get('launch'): box.pack_start(button('Open', 'neutral', lambda _, a=a: subprocess.Popen(a['launch'], shell=True, start_new_session=True)), False, False, 0)
             elif a.get('run'): box.pack_start(button('Run', 'neutral', lambda _, a=a: subprocess.Popen(['lxterminal', '-e', 'sh', '-c', a['run'] + '; echo; printf "Press Enter to close "; read x'], start_new_session=True)), False, False, 0)
-            elif a.get('script'): box.pack_start(button('Update', 'neutral', lambda _, a=a: self.run('Updating ' + a['name'], install_cmd(a))), False, False, 0)
+            if a.get('script'): box.pack_start(button('Update', 'neutral', lambda _, a=a: self.run('Updating ' + a['name'], install_cmd(a))), False, False, 0)
             if remove_cmd(a): box.pack_start(button('Remove', 'remove', lambda _, a=a: self.run('Removing ' + a['name'], remove_cmd(a))), False, False, 0)
         else:
             box.pack_start(button('Install', 'install', lambda _, a=a: self.run('Installing ' + a['name'], install_cmd(a))), False, False, 0)
