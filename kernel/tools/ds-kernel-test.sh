@@ -21,7 +21,7 @@ write)
   [ "$(dd if=$P4 bs=1M 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$(sha "$BAK")" ] || die "p4 differs from the backup, not writing"
   echo "p4 matches the backup, writing $FS bytes"
   dd if="$FIT" of=$P4 bs=1M conv=fsync 2>&1 | tail -1; sync
-  [ "$(dd if=$P4 bs=1 count=$FS 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$(sha "$FIT")" ] && echo "read-back OK: p4 now holds the test image" || die "READ-BACK FAILED, restore with: $0 restore <backup>"
+  [ "$(dd if=$P4 bs=1M count=$(( FS / 1048576 + 1 )) 2>/dev/null | head -c $FS | sha256sum | cut -d' ' -f1)" = "$(sha "$FIT")" ] && echo "read-back OK: p4 now holds the test image" || die "READ-BACK FAILED, restore with: $0 restore <backup>"
   ;;
 boot)
   chk_dev; sync

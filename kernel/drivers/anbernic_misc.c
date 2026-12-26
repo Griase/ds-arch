@@ -24,6 +24,13 @@
 #include <linux/platform_device.h>
 #include <linux/power_supply.h>
 #include <linux/pwm.h>
+#include <linux/clk.h>
+#include <linux/init.h>
+#include <linux/io.h>
+#include <linux/of_address.h>
+#include <linux/printk.h>
+#include <linux/sched/debug.h>
+#include <linux/timer.h>
 #include <linux/workqueue.h>
 
 #define ANB_POLL_MS	2000
@@ -393,6 +400,90 @@ static const struct of_device_id anb_of_match[] = {
 	{ }
 };
 MODULE_DEVICE_TABLE(of, anb_of_match);
+
+/*
+ * Boot guard (test-kernel aid, harmless on a healthy boot).
+ *
+ * The DS has no serial port we can reach, so a kernel that stops early leaves
+ * no trace. This makes it leave one:
+ *   1. console_loglevel is raised first thing, so the pstore (ramoops) console
+ *      records the whole boot, not just warnings.
+ *   2. A timer on CPU 1 fires DSBG_SECS after start. If init has not been
+ *      reached by then it prints every task's stack and panics. The panic is
+ *      saved to ramoops and the machine restarts (CONFIG_PANIC_TIMEOUT), and
+ *      since the one-shot recovery request is spent, it comes back on the
+ *      stock kernel. /sys/fs/pstore then holds the log.
+ *   3. The hardware watchdog is started late in boot (dw_wdt keeps kicking it
+ *      once its driver is up), so a hang after that point resets the board too.
+ */
+#define DSBG_SECS	45
+#define DSBG_WDT_SECS	60
+
+static struct timer_list dsbg_timer;
+
+static void dsbg_fire(struct timer_list *t)
+{
+	if (system_state >= SYSTEM_RUNNING) {
+		pr_info("ds boot guard: init reached, timer off\n");
+		return;
+	}
+	pr_err("ds boot guard: init NOT reached after %d s, dumping tasks\n",
+	       DSBG_SECS);
+	show_state_filter(0);
+	panic("ds boot guard: init not reached after %d s", DSBG_SECS);
+}
+
+static int __init dsbg_early(void)
+{
+	console_loglevel = CONSOLE_LOGLEVEL_DEBUG;
+	timer_setup(&dsbg_timer, dsbg_fire, 0);
+	dsbg_timer.expires = jiffies + DSBG_SECS * HZ;
+	add_timer_on(&dsbg_timer, cpu_online(1) ? 1 : 0);
+	pr_info("ds boot guard: armed, %d s, loglevel raised\n", DSBG_SECS);
+	return 0;
+}
+early_initcall(dsbg_early);
+
+static int __init dsbg_wdt(void)
+{
+	struct device_node *np = of_find_compatible_node(NULL, NULL, "snps,dw-wdt");
+	struct clk *tclk, *pclk;
+	void __iomem *base;
+	unsigned long rate = 24000000;
+	u64 cycles;
+	u32 top = 0, cr;
+
+	if (!np)
+		return 0;
+	pclk = of_clk_get_by_name(np, "pclk");
+	tclk = of_clk_get_by_name(np, "tclk");
+	if (IS_ERR(pclk) || IS_ERR(tclk)) {
+		pr_warn("ds boot guard: wdt clocks not found, no hardware guard\n");
+		return 0;
+	}
+	if (clk_prepare_enable(pclk) || clk_prepare_enable(tclk)) {
+		pr_warn("ds boot guard: wdt clocks would not start\n");
+		return 0;
+	}
+	if (clk_get_rate(tclk))
+		rate = clk_get_rate(tclk);
+	base = of_iomap(np, 0);
+	if (!base)
+		return 0;
+
+	cycles = (u64)rate * DSBG_WDT_SECS;
+	while (top < 15 && (1ULL << (16 + top)) < cycles)
+		top++;
+	writel(top | (top << 4), base + 0x04);	/* TORR */
+	writel(0x76, base + 0x0c);		/* CRR: kick */
+	cr = readl(base);
+	writel(cr | 1, base);			/* CR: enable, reset mode */
+	writel(0x76, base + 0x0c);
+	pr_info("ds boot guard: hardware watchdog on, top=%u rate=%lu (~%llu s)\n",
+		top, rate, div64_u64(1ULL << (16 + top), rate));
+	return 0;
+}
+late_initcall(dsbg_wdt);
 
 static struct platform_driver anb_driver = {
 	.probe = anb_probe,
