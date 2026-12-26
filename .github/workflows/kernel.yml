@@ -48,11 +48,13 @@ jobs:
           grep -E '^CONFIG_(LOCALVERSION|KEXEC|ANBERNIC_MISC|DEBUG_INFO)=' .config || true
           grep -q '^CONFIG_ANBERNIC_MISC=y' .config
       - name: Compile our driver first
+        shell: bash
         working-directory: linux
         run: |
           make ARCH=arm64 CC=gcc-10 -j"$(nproc)" prepare modules_prepare > ../prepare.log 2>&1 || { tail -n 40 ../prepare.log; exit 1; }
           make ARCH=arm64 CC=gcc-10 W=1 drivers/misc/anbernic_misc.o 2>&1 | tee ../driver.log
       - name: Build
+        shell: bash
         working-directory: linux
         run: |
           make ARCH=arm64 CC=gcc-10 -j"$(nproc)" Image modules 2>&1 | tee ../build.log | tail -n 40

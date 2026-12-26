@@ -4,7 +4,7 @@
  *
  * Our own implementation, written from the device-tree node and from watching
  * what the vendor kernel exposes. It keeps the same sysfs class and attribute
- * names (/sys/class/anbernic_misc/*) so the stock DS menu and our own tools
+ * names (under /sys/class/anbernic_misc) so the stock DS menu and our own tools
  * keep working, and does only what the board really needs:
  *   - three status LEDs (work, low power, charge) driven from the battery gauge
  *   - the hall switch state
