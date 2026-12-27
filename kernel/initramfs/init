@@ -1,0 +1,82 @@
+#!/bin/sh
+# Test start-up program for our DS kernel (built into the kernel as an initramfs).
+#
+# It runs INSTEAD of the DS's own system and never mounts the DS's system card:
+# it only reads from it. It writes one report to the Arch card
+# (logs/kinit-*.log) and then restarts the DS, which comes back on the stock
+# kernel because the one-shot recovery request has been used up.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+
+# Whatever happens below, come back on our own.
+( sleep 240; sync; reboot -f ) &
+
+# Checksum of the DS's normal boot partition (p3), from the backup on the PC.
+P3SHA=eba3e65d9e7cc555849c49615024aef463bfaed277cd17484bcb6cf3350d7fa9
+
+# Wait for the Arch card.
+ARCH=""
+i=0
+while [ $i -lt 40 ]; do
+	ARCH=$(findfs LABEL=arch 2>/dev/null)
+	[ -n "$ARCH" ] && break
+	sleep 1
+	i=$((i + 1))
+done
+[ -n "$ARCH" ] || { sleep 5; reboot -f; }
+mkdir -p /card
+mount -t ext4 "$ARCH" /card || { sleep 5; reboot -f; }
+mkdir -p /card/logs
+R=/card/logs/kinit-$(date +%m%d-%H%M%S).log
+exec >"$R" 2>&1
+
+echo "=== $(uname -a)"
+echo "cmdline: $(cat /proc/cmdline)"
+echo "uptime at start: $(cat /proc/uptime)  arch card: $ARCH (found after ${i}s)"
+echo "battery: $(cat /sys/class/power_supply/battery/capacity 2>/dev/null)%"
+echo "=== partitions"
+cat /proc/partitions
+echo "=== mmc hosts and cards"
+for h in /sys/class/mmc_host/mmc*; do
+	n=$(basename "$h")
+	echo "-- $n  controller $(basename "$(readlink -f "$h/device")")"
+	for c in "$h"/"$n":*; do
+		[ -d "$c" ] || continue
+		echo "   card $(basename "$c"): type=$(cat "$c/type" 2>/dev/null) name=$(cat "$c/name" 2>/dev/null) date=$(cat "$c/date" 2>/dev/null)"
+	done
+	sed 's/^/   /' "/sys/kernel/debug/$n/ios" 2>/dev/null
+done
+sync
+
+# The system card is the other SD card that has a p6 (the DS's root file system).
+AD=$(echo "$ARCH" | sed 's/p[0-9]*$//')
+SYS=""
+for d in /dev/mmcblk[0-9]; do
+	[ "$d" = "$AD" ] && continue
+	[ -b "${d}p6" ] && SYS=$d
+done
+echo "=== system card: ${SYS:-not found}  (arch card $AD)"
+if [ -n "$SYS" ]; then
+	S=$(dd if="${SYS}p3" bs=1M 2>/dev/null | sha256sum | cut -d' ' -f1)
+	if [ "$S" = "$P3SHA" ]; then echo "p3 read back: MATCHES the backup"; else echo "p3 read back: DIFFERENT ($S)"; fi
+	sync
+	for p in 6 8; do
+		echo "-- reading ${SYS}p$p, first 512 MiB (read only):"
+		dd if="${SYS}p$p" of=/dev/null bs=1M count=512 2>&1
+		sync
+	done
+fi
+echo "uptime at end of read test: $(cat /proc/uptime)"
+echo "=== storage errors in the kernel log"
+dmesg | grep -i -E "mmc|mmcblk|blk_update|I/O error|sdhci|dw_mmc|dwmmc" | grep -i -E "error|fail|timeout|crc|tuning|retry|busy|reset" | tail -n 60
+echo "=== full kernel log"
+dmesg
+echo "=== done, restarting"
+sync
+umount /card
+sync
+reboot -f

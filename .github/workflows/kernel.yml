@@ -1,7 +1,14 @@
 name: DS kernel
 # Builds Rockchip's public 6.1 kernel with the DS's own saved config plus kernel/ds.fragment.
 # Run it by hand: Actions > DS kernel > Run workflow. The result is an artifact (Image, config, log). Nothing here touches the DS.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      initramfs:
+        description: "test = built-in test start-up program (kernel/initramfs/init); none = boot the DS's own system"
+        type: choice
+        options: [test, none]
+        default: test
 jobs:
   build:
     runs-on: ubuntu-22.04-arm
@@ -11,7 +18,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q gcc-10 make bc flex bison libssl-dev libelf-dev cpio rsync xz-utils python3 device-tree-compiler u-boot-tools
+          sudo apt-get install -y -q gcc-10 make bc flex bison libssl-dev libelf-dev cpio rsync xz-utils python3 device-tree-compiler u-boot-tools busybox-static
       - name: Rockchip kernel source
         run: |
           git clone --depth 1 --branch develop-6.1 https://github.com/rockchip-linux/kernel.git linux
@@ -49,13 +56,25 @@ jobs:
           grep -q 'config->ngpios = ngpios;' "$f"
           sed -i 's/config->ngpios = ngpios;/config->ngpios = ngpios > 0 ? ngpios : 0;/' "$f"
           grep -n 'config->ngpios = ' "$f"
+      - name: Test initramfs
+        if: inputs.initramfs == 'test'
+        run: |
+          file /bin/busybox
+          /bin/busybox | head -n 1
+          W="$GITHUB_WORKSPACE"
+          printf '%s\n' \
+            'dir /bin 755 0 0' 'dir /dev 755 0 0' 'nod /dev/console 600 0 0 c 5 1' 'nod /dev/null 666 0 0 c 1 3' \
+            'dir /proc 755 0 0' 'dir /sys 755 0 0' 'dir /card 755 0 0' 'dir /tmp 755 0 0' \
+            "file /bin/busybox /bin/busybox 755 0 0" "file /init $W/kernel/initramfs/init 755 0 0" > "$W/initramfs.list"
+          cat "$W/initramfs.list"
       - name: Config
         working-directory: linux
         run: |
           cp ../kernel/stock.config .config
           ./scripts/kconfig/merge_config.sh -m .config ../kernel/ds.fragment
+          if [ "${{ inputs.initramfs }}" = "test" ]; then ./scripts/config --set-str INITRAMFS_SOURCE "$GITHUB_WORKSPACE/initramfs.list"; fi
           make ARCH=arm64 CC=gcc-10 olddefconfig 2>&1 | tee ../olddefconfig.log
-          grep -E '^CONFIG_(LOCALVERSION|KEXEC|ANBERNIC_MISC|DEBUG_INFO)=' .config || true
+          grep -E '^CONFIG_(LOCALVERSION|KEXEC|ANBERNIC_MISC|DEBUG_INFO|INITRAMFS_SOURCE)=' .config || true
           grep -q '^CONFIG_ANBERNIC_MISC=y' .config
       - name: Compile our driver first
         shell: bash
@@ -75,6 +94,7 @@ jobs:
         run: |
           mkdir out
           cp linux/arch/arm64/boot/Image source-commit.txt kernelrelease.txt olddefconfig.log driver.log out/
+          if [ -f initramfs.list ]; then cp initramfs.list out/; echo test > out/initramfs.txt; else echo none > out/initramfs.txt; fi
           cp linux/.config out/kernel.config
           tail -n 400 build.log > out/build-log-tail.txt
           tar -C modules-out -czf out/modules.tar.gz lib
