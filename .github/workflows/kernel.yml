@@ -46,6 +46,25 @@ jobs:
           PY
           printf '\nobj-$(CONFIG_ANBERNIC_MISC)\t+= anbernic_misc.o\n' >> linux/drivers/misc/Makefile
           tail -n 12 linux/drivers/misc/Kconfig
+      - name: Speaker amplifier driver (Awinic aw883xx, GPL-2.0)
+        run: |
+          # The DS has two AW883xx smart amplifiers on i2c. Rockchip's public tree has no driver for them,
+          # so take Awinic's own GPL driver (pinned to one commit) and build it into the kernel.
+          git clone https://github.com/awinic-driver/aw883xx.git aw883xx-src
+          git -C aw883xx-src checkout 4f52a107e82b88512124a14cc69601cdefd40b9e
+          d=linux/sound/soc/codecs/aw883xx
+          mkdir -p "$d"
+          cp aw883xx-src/*.c aw883xx-src/*.h aw883xx-src/LICENSE "$d"/
+          printf '%s\n' 'config SND_SMARTPA_AW883XX' '	tristate "Awinic AW883xx smart amplifier"' '	depends on I2C && SND_SOC' '	default y' '	help' '	  Awinic AW883xx smart amplifier (two on the Anbernic RG DS Plus).' > "$d/Kconfig"
+          printf '%s\n' 'snd-soc-aw883xx-objs := aw883xx.o aw883xx_bin_parse.o aw883xx_calib.o aw883xx_device.o aw883xx_init.o aw883xx_monitor.o aw883xx_pid_2049_init.o aw883xx_pid_2066_init.o aw883xx_pid_2183_init.o aw883xx_spin.o' 'obj-$(CONFIG_SND_SMARTPA_AW883XX) += snd-soc-aw883xx.o' > "$d/Makefile"
+          python3 - <<'PY'
+          p = 'linux/sound/soc/codecs/Kconfig'
+          t = open(p).read().rstrip('\n')
+          assert t.endswith('endmenu'), 'unexpected end of sound/soc/codecs/Kconfig'
+          open(p, 'w').write(t[:-len('endmenu')] + 'source "sound/soc/codecs/aw883xx/Kconfig"\n\nendmenu\n')
+          PY
+          printf '\nobj-$(CONFIG_SND_SMARTPA_AW883XX)\t+= aw883xx/\n' >> linux/sound/soc/codecs/Makefile
+          ls "$d"
       - name: Fixes for this board
         run: |
           # The DS device tree describes vcc-sd0/vcc-sd1 as regulator-gpio with only an
@@ -76,12 +95,16 @@ jobs:
           make ARCH=arm64 CC=gcc-10 olddefconfig 2>&1 | tee ../olddefconfig.log
           grep -E '^CONFIG_(LOCALVERSION|KEXEC|ANBERNIC_MISC|DEBUG_INFO|INITRAMFS_SOURCE)=' .config || true
           grep -q '^CONFIG_ANBERNIC_MISC=y' .config
+          grep -E '^CONFIG_SND_SMARTPA_AW883XX=' .config
+          grep -q '^CONFIG_SND_SMARTPA_AW883XX=y' .config
       - name: Compile our driver first
         shell: bash
         working-directory: linux
         run: |
           make ARCH=arm64 CC=gcc-10 -j"$(nproc)" prepare modules_prepare > ../prepare.log 2>&1 || { tail -n 40 ../prepare.log; exit 1; }
           make ARCH=arm64 CC=gcc-10 W=1 drivers/misc/anbernic_misc.o 2>&1 | tee ../driver.log
+          make ARCH=arm64 CC=gcc-10 sound/soc/codecs/aw883xx/ 2>&1 | tee ../aw883xx.log
+          ls sound/soc/codecs/aw883xx/*.o
       - name: Build
         shell: bash
         working-directory: linux
@@ -90,6 +113,16 @@ jobs:
           ls -la arch/arm64/boot/Image
           make ARCH=arm64 CC=gcc-10 -s kernelrelease | tee ../kernelrelease.txt
           make ARCH=arm64 CC=gcc-10 INSTALL_MOD_PATH="$PWD/../modules-out" modules_install > /dev/null
+      - name: Wi-Fi module (Realtek RTL8821CS, GPL-2.0)
+        continue-on-error: true
+        shell: bash
+        run: |
+          # Same driver version the DS ships (v5.15.9.3), built for our kernel. Pinned to one commit.
+          git clone https://github.com/gtxaspec/rtl8821cs-wifi.git rtl8821cs-src
+          git -C rtl8821cs-src checkout b47c26072c90028ba3775bfc7dc2c342c5d3d43f
+          make -C rtl8821cs-src ARCH=arm64 CROSS_COMPILE= CC=gcc-10 KSRC="$GITHUB_WORKSPACE/linux" M="$GITHUB_WORKSPACE/rtl8821cs-src" USER_MODULE_NAME=8821cs CONFIG_PLATFORM_NVT_SOC=n CONFIG_PLATFORM_ARM_RK3188=y modules -j"$(nproc)" > wifi-build.log 2>&1 || { tail -n 60 wifi-build.log; exit 1; }
+          ls -la rtl8821cs-src/*.ko
+          modinfo rtl8821cs-src/8821cs.ko | head -n 8
       - name: Collect
         run: |
           mkdir out
@@ -97,8 +130,11 @@ jobs:
           if [ -f initramfs.list ]; then cp initramfs.list out/; echo test > out/initramfs.txt; else echo none > out/initramfs.txt; fi
           cp linux/.config out/kernel.config
           tail -n 400 build.log > out/build-log-tail.txt
+          cp aw883xx.log out/ 2>/dev/null || true
+          cp wifi-build.log out/ 2>/dev/null || true
+          if [ -f rtl8821cs-src/8821cs.ko ]; then cp rtl8821cs-src/8821cs.ko out/; fi
           tar -C modules-out -czf out/modules.tar.gz lib
-          (cd out && sha256sum Image modules.tar.gz > SHA256SUMS)
+          (cd out && sha256sum Image modules.tar.gz $(ls 8821cs.ko 2>/dev/null) > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
