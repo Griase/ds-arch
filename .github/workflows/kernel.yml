@@ -9,6 +9,10 @@ on:
         type: choice
         options: [test, none]
         default: test
+      wifi_only:
+        description: "true = skip the full kernel build, only prepare the tree and build the Wi-Fi module (about 3 minutes)"
+        type: boolean
+        default: false
 jobs:
   build:
     runs-on: ubuntu-22.04-arm
@@ -106,6 +110,7 @@ jobs:
           make ARCH=arm64 CC=gcc-10 sound/soc/codecs/aw883xx/ 2>&1 | tee ../aw883xx.log
           ls sound/soc/codecs/aw883xx/*.o
       - name: Build
+        if: ${{ !inputs.wifi_only }}
         shell: bash
         working-directory: linux
         run: |
@@ -120,21 +125,24 @@ jobs:
           # Same driver version the DS ships (v5.15.9.3), built for our kernel. Pinned to one commit.
           git clone https://github.com/gtxaspec/rtl8821cs-wifi.git rtl8821cs-src
           git -C rtl8821cs-src checkout b47c26072c90028ba3775bfc7dc2c342c5d3d43f
+          # Rockchip's block also sets -DRTW_ENABLE_WIFI_CONTROL_FUNC, which needs Android's linux/wlan_plat.h.
+          # Radxa's copy of the same driver does not set it; the DS powers the chip through rfkill-rk instead.
+          sed -i '/^ifeq (\$(CONFIG_PLATFORM_ARM_RK3188), y)/,/^endif/{/RTW_ENABLE_WIFI_CONTROL_FUNC/d}' rtl8821cs-src/Makefile
           make -C rtl8821cs-src ARCH=arm64 CROSS_COMPILE= CC=gcc-10 KSRC="$GITHUB_WORKSPACE/linux" M="$GITHUB_WORKSPACE/rtl8821cs-src" USER_MODULE_NAME=8821cs CONFIG_PLATFORM_NVT_SOC=n CONFIG_PLATFORM_ARM_RK3188=y modules -j"$(nproc)" > wifi-build.log 2>&1 || { tail -n 60 wifi-build.log; exit 1; }
           ls -la rtl8821cs-src/*.ko
           modinfo rtl8821cs-src/8821cs.ko | head -n 8
       - name: Collect
         run: |
           mkdir out
-          cp linux/arch/arm64/boot/Image source-commit.txt kernelrelease.txt olddefconfig.log driver.log out/
+          cp linux/arch/arm64/boot/Image source-commit.txt kernelrelease.txt olddefconfig.log driver.log out/ || true
           if [ -f initramfs.list ]; then cp initramfs.list out/; echo test > out/initramfs.txt; else echo none > out/initramfs.txt; fi
           cp linux/.config out/kernel.config
-          tail -n 400 build.log > out/build-log-tail.txt
+          tail -n 400 build.log > out/build-log-tail.txt || true
           cp aw883xx.log out/ 2>/dev/null || true
           cp wifi-build.log out/ 2>/dev/null || true
           if [ -f rtl8821cs-src/8821cs.ko ]; then cp rtl8821cs-src/8821cs.ko out/; fi
-          tar -C modules-out -czf out/modules.tar.gz lib
-          (cd out && sha256sum Image modules.tar.gz $(ls 8821cs.ko 2>/dev/null) > SHA256SUMS)
+          if [ -d modules-out ]; then tar -C modules-out -czf out/modules.tar.gz lib; fi
+          (cd out && sha256sum $(ls Image modules.tar.gz 8821cs.ko 2>/dev/null) > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
