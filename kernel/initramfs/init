@@ -18,11 +18,25 @@ mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
 # Checksum of the DS's normal boot partition (p3), from the backup on the PC.
 P3SHA=eba3e65d9e7cc555849c49615024aef463bfaed277cd17484bcb6cf3350d7fa9
 
+# Find a partition by its ext2/3/4 label, read straight from the superblock
+# (magic 0xEF53 at byte 1080, 16-byte volume name at byte 1144). Read only.
+find_label() {
+	for b in /sys/class/block/*; do
+		[ -e "$b/partition" ] || continue
+		n=$(basename "$b")
+		m=$(dd if="/dev/$n" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+		[ "$m" = "53ef" ] || continue
+		l=$(dd if="/dev/$n" bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000')
+		[ "$l" = "$1" ] && { echo "/dev/$n"; return 0; }
+	done
+	return 1
+}
+
 # Wait for the Arch card.
 ARCH=""
 i=0
 while [ $i -lt 40 ]; do
-	ARCH=$(findfs LABEL=arch 2>/dev/null)
+	ARCH=$(find_label arch)
 	[ -n "$ARCH" ] && break
 	sleep 1
 	i=$((i + 1))
